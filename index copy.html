@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Organizer Pintar</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+</head>
+<body>
+    <!-- Header Section -->
+
+    <div class="container my-4 bg-dark text-white">
+        <header>
+            <h1>File Organizer Pintar</h1>
+            <button id="create-container-btn">Buat Container Baru</button>
+            <input type="text" id="search-input" placeholder="Cari file...">
+            <button id="search-btn">Cari</button>
+        </header>
+    </div>
+    
+    <div class="container-item">
+        <section id="container-form">
+            <h2>Buat Container Baru</h2>
+            <input type="text" id="container-name" placeholder="Nama Container">
+            <input type="text" id="container-description" placeholder="Deskripsi Container">
+            <button id="create-container-btn">Buat Container</button>
+        </section>
+
+        <!-- Container Section -->
+        <section id="container-list">
+            <h2>Container</h2>
+            <div id="container-area">
+                <!-- Containers will be listed here -->
+            </div>
+        </section>
+
+        <!-- Drag & Drop Section -->
+        <section id="drag-drop-area">
+            <h2>Tambah File</h2>
+            <div id="drop-area" class="drop-area">
+                <p>Drag & Drop file ke sini</p>
+            </div>
+        </section>
+
+        <!-- Preview Section -->
+        <section id="file-preview-section">
+            <h2>Preview File</h2>
+            <div id="file-preview">
+                <!-- File preview will be shown here -->
+            </div>
+        </section>
+
+        <!-- File Tags Section -->
+        <section id="file-tags-section">
+            <h2>Tag untuk File</h2>
+            <button id="add-tags-btn">Tambahkan Tag</button>
+            <input type="text" id="tags-input" placeholder="Masukkan tag (pisahkan dengan koma)">
+        </section>
+
+        <!-- Hasil Pencarian Section -->
+        <section id="search-results-section">
+            <h2>Hasil Pencarian</h2>
+            <div id="search-results">
+                <!-- Hasil pencarian akan ditampilkan di sini -->
+            </div>
+        </section>
+    </div>
+    <!-- Form Input untuk Nama dan Deskripsi Container -->
+    
+
+    <!-- JavaScript -->
+     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+    <script src="renderer.js"></script>
+</body>
+</html>

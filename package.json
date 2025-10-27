@@ -1,0 +1,35 @@
+{
+  "name": "project",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "electron .",
+    "dist": "electron-builder",
+    "build:css": "tailwindcss build tailwind.css -o output.css"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "autoprefixer": "^10.4.21",
+    "electron": "^38.1.2",
+    "electron-builder": "^26.0.12",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.13"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.1.13",
+    "electron": "^27.0.0",
+    "file-icon": "^6.0.0",
+    "file-icon-extractor": "^1.0.4",
+    "node-fetch": "^2.7.0",
+    "node-windows": "^1.0.0-beta.8",
+    "shortcut": "^0.0.4",
+    "win-shortcut": "^1.0.3",
+    "win-version-info": "^6.0.1",
+    "windows-shortcuts": "^0.1.6"
+  }
+}
