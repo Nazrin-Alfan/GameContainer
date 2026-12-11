@@ -1,0 +1,115 @@
+/* ==========================================================================
+   UNRENDERED -> GameContainer Design Tokens (v2 Modern Hybrid)
+   Locked Palette:
+     - Hijau Gelap (bg-001): #071801
+     - Lime Signature:       #D8FF3D
+     - Ungu Accent:          #884CFA
+     - Abu Hijau Gelap:      #303F2A
+     - Putih:                #FFFFFF
+     - Body OPINI/BEDAH:     #DCEBD2 (rgb 220, 235, 210)
+     - A1 Chips:             #12340A fill + #FF3B3B / #FFB020 / #2FA8FF / #D8FF3D
+   ========================================================================== */
+
+@font-face {
+  font-family: "PressStart2P";
+  src: url("./assets/fonts/PressStart2P.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PixelOperator";
+  src: url("./assets/fonts/PixelOperator.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PixelOperatorBold";
+  src: url("./assets/fonts/PixelOperator-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SilkscreenBold";
+  src: url("./assets/fonts/Silkscreen-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "VT323";
+  src: url("./assets/fonts/VT323-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Locked UNRENDERED Surfaces + Modern Translucent Layers */
+  --unr-bg-canvas: #071801;
+  --unr-bg-deep: #041000;
+  --unr-bg-surface: #0D2405;
+  --unr-bg-chip: #12340A;
+  --unr-bg-elevated: #173B0D;
+  --unr-olive-muted: #303F2A;
+
+  --unr-glass-header: rgba(7, 24, 1, 0.68);
+  --unr-glass-surface: rgba(13, 36, 5, 0.72);
+  --unr-glass-chip: rgba(18, 52, 10, 0.78);
+  --unr-glass-dark: rgba(4, 16, 0, 0.78);
+
+  /* Brand & Category Semantic Accents */
+  --unr-lime: #D8FF3D;
+  --unr-lime-soft: rgba(216, 255, 61, 0.14);
+  --unr-lime-glow: rgba(216, 255, 61, 0.24);
+  --unr-purple: #884CFA;
+  --unr-purple-soft: rgba(136, 76, 250, 0.18);
+  --unr-purple-glow: rgba(136, 76, 250, 0.28);
+  --unr-red: #FF3B3B;
+  --unr-red-soft: rgba(255, 59, 59, 0.14);
+  --unr-amber: #FFB020;
+  --unr-amber-soft: rgba(255, 176, 32, 0.14);
+  --unr-blue: #2FA8FF;
+  --unr-blue-soft: rgba(47, 168, 255, 0.14);
+
+  /* Borders & Specular Sheens */
+  --border-hairline: rgba(255, 255, 255, 0.10);
+  --border-olive: rgba(48, 63, 42, 0.9);
+  --border-lime-frame: rgba(216, 255, 61, 0.58);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  /* Text */
+  --unr-white: #FFFFFF;
+  --unr-body: #DCEBD2;
+  --unr-muted: rgba(220, 235, 210, 0.68);
+  --unr-dim: rgba(220, 235, 210, 0.45);
+
+  /* Hybrid Modern + UNRENDERED Typography */
+  --font-ui: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-kicker: "PressStart2P", monospace;
+  --font-display: "PixelOperatorBold", monospace;
+  --font-body: "PixelOperator", monospace;
+  --font-tech: "SilkscreenBold", monospace;
+  --font-terminal: "VT323", monospace;
+
+  /* Modern Smooth Radii + Dual Signature Shadows */
+  --frame-inset: 12px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.45);
+  --shadow-focus-dual: 4px 4px 0 #D8FF3D, 0 14px 32px rgba(216, 255, 61, 0.24);
+  --shadow-cta-lime: 0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800;
+  --shadow-purple: 0 8px 22px rgba(136, 76, 250, 0.26);
+  --text-shadow-lime: 3px 4px 0 #D8FF3D;
+  --text-shadow-lime-lg: 4px 5px 0 #D8FF3D;
+}

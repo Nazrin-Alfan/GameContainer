@@ -1,0 +1,462 @@
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { GameCover } from './GameCover.jsx';
+import { ControllerHud } from './ControllerHud.jsx';
+import { TrailerBackdrop } from './TrailerBackdrop.jsx';
+import { WebGLAuroraCanvas } from './WebGLAuroraCanvas.jsx';
+import { TelemetryPill } from './TelemetryPill.jsx';
+import {
+  GamepadIcon,
+  PauseIcon,
+  PlayIcon,
+  SettingsIcon,
+  SparklesIcon,
+  StarIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+} from './Icons.jsx';
+import { formatLastPlayed, formatPlaytime, sourceBadgeClasses, sourceDisplayName } from '../utils/format.js';
+import logoUnrendered from '../assets/unrendered/logo/logo-unrendered.png';
+
+const DEFAULT_CATEGORIES = [
+  { id: 'all', label: 'Semua' },
+  { id: 'recent', label: 'Terakhir' },
+  { id: 'favorites', label: 'Favorit' },
+  { id: 'steam', label: 'Steam' },
+  { id: 'epic', label: 'Epic' },
+  { id: 'local', label: 'Lokal' },
+];
+
+export function BigPictureView({
+  games,
+  categories = DEFAULT_CATEGORIES,
+  activeCategory,
+  focusedIndex,
+  runningMap,
+  anyGameRunning = false,
+  isSuspended = false,
+  themePreset = 'obsidian-ps5',
+  gamepadConnected = false,
+  glyphFamily,
+  ambientPalette,
+  autoPlayTrailers = true,
+  onEnsureTrailer,
+  onTrailerAudioActive,
+  onSelectCategory,
+  onFocusIndex,
+  onLaunch,
+  onOpenDetail,
+  onToggleFavorite,
+  onOpenControlCenter,
+  onOpenAi,
+  onExitBigPicture,
+}) {
+  const [clock, setClock] = useState(() =>
+    new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  );
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [trailerMuted, setTrailerMuted] = useState(true);
+  const [trailerPaused, setTrailerPaused] = useState(false);
+  const [videoState, setVideoState] = useState({ ready: false, playing: false, height: 0 });
+  const cardRefs = useRef([]);
+  const triedTrailerRef = useRef(new Set());
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setClock(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+    }, 15000);
+    return () => clearInterval(t);
+  }, []);
+
+  const safeIndex = games.length > 0 ? Math.max(0, Math.min(focusedIndex, games.length - 1)) : 0;
+  const activeGame = games[safeIndex] || null;
+  const isRunning = activeGame ? Boolean(runningMap[activeGame.id]) : false;
+
+  useEffect(() => {
+    setLogoFailed(false);
+    setTrailerPaused(false);
+  }, [activeGame?.id, activeGame?.logo]);
+
+  useEffect(() => {
+    onTrailerAudioActive?.(Boolean(videoState.playing && !trailerMuted && !anyGameRunning && !isSuspended));
+    return () => onTrailerAudioActive?.(false);
+  }, [videoState.playing, trailerMuted, anyGameRunning, isSuspended, onTrailerAudioActive]);
+
+  // On-demand 1080p official trailer resolution if activeGame lacks trailerUrl
+  useEffect(() => {
+    if (!autoPlayTrailers || anyGameRunning || isSuspended || !activeGame || activeGame.metadata?.trailerUrl) {
+      return undefined;
+    }
+    if (triedTrailerRef.current.has(activeGame.id)) return undefined;
+
+    const timer = setTimeout(() => {
+      triedTrailerRef.current.add(activeGame.id);
+      onEnsureTrailer?.(activeGame.id);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [activeGame, autoPlayTrailers, anyGameRunning, isSuspended, onEnsureTrailer]);
+
+  useEffect(() => {
+    const el = cardRefs.current[safeIndex];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [safeIndex, games.length]);
+
+  const showLogo = Boolean(activeGame?.logo) && !logoFailed;
+  const trailerUrl = activeGame?.metadata?.trailerUrl || '';
+  const globalPaused = anyGameRunning || isSuspended;
+
+  return (
+    <motion.div
+      data-mode="big-picture"
+      initial={{ opacity: 0, scale: 1.02 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25 }}
+      className="fixed inset-0 z-40 flex flex-col justify-between bg-[#071801] unr-dot-matrix text-[#DCEBD2] overflow-hidden p-2.5"
+    >
+      <div className="unr-frame relative flex-1 min-h-0 flex flex-col justify-between overflow-hidden" style={{ padding: '1.5rem 2rem' }}>
+        <span className="unr-corner unr-corner--tl" />
+        <span className="unr-corner unr-corner--tr" />
+        <span className="unr-corner unr-corner--bl" />
+        <span className="unr-corner unr-corner--br" />
+
+      {/* Full-Bleed 1080p Official Trailer + UNRENDERED Scrims */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+        {activeGame && (
+          <TrailerBackdrop
+            game={activeGame}
+            trailerUrl={trailerUrl}
+            enabled={autoPlayTrailers}
+            prefer1080p
+            startDelayMs={650}
+            videoOpacityClass="opacity-95"
+            muted={trailerMuted}
+            paused={globalPaused || trailerPaused}
+            onVideoStateChange={setVideoState}
+          />
+        )}
+        <WebGLAuroraCanvas
+          primaryRgb={ambientPalette?.primary}
+          secondaryRgb={ambientPalette?.secondary}
+          themePreset={themePreset}
+          paused={globalPaused}
+          className="absolute inset-0"
+        />
+        {themePreset === 'cyber-deck' && <div className="cyber-grid-overlay absolute inset-0" />}
+        <div className="cinema-grain absolute inset-0" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#071801] via-[#071801]/38 to-[#071801]/58" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#071801]/95 via-[#071801]/52 to-transparent" />
+      </div>
+
+      {/* Top Floating Translucent Console Dock Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-4 pb-3 border-b border-[#D8FF3D]/16">
+        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-0.5">
+          <div className="flex items-center gap-2 pr-3 border-r border-[#D8FF3D]/25 shrink-0">
+            <img
+              src={logoUnrendered}
+              alt="UNRENDERED"
+              className="w-7 h-7 rounded-[6px] border border-[#D8FF3D] [image-rendering:pixelated]"
+            />
+            <div className="leading-none">
+              <div className="unr-kicker text-[8px] text-[#D8FF3D]">UNRENDERED</div>
+              <div className="text-[10px] font-semibold text-[#DCEBD2]/70 tracking-wider mt-0.5">LAUNCHER · 10-FOOT</div>
+            </div>
+          </div>
+
+          <span className="px-2 py-1 rounded-[5px] bg-[#12340A] border border-[#D8FF3D]/55 unr-kicker text-[7px] text-[#D8FF3D] shrink-0">
+            {glyphFamily === 'playstation' ? 'L1' : 'LB'}
+          </span>
+          <div className="flex items-center gap-1 p-[3px] rounded-[10px] bg-[#0D2405]/75 border border-[#D8FF3D]/18">
+            {categories.map((cat) => {
+              const active = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => onSelectCategory(cat.id)}
+                  className={`relative px-3.5 py-1.5 rounded-[8px] text-[13px] transition shrink-0 ${
+                    active
+                      ? 'text-[#071801] font-extrabold'
+                      : 'text-[#DCEBD2]/70 font-semibold hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="bpCatPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-[8px] bg-[#D8FF3D] shadow-[0_2px_12px_rgba(216,255,61,0.3)] -z-10"
+                    />
+                  )}
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="px-2 py-1 rounded-[5px] bg-[#12340A] border border-[#D8FF3D]/55 unr-kicker text-[7px] text-[#D8FF3D] shrink-0">
+            {glyphFamily === 'playstation' ? 'R1' : 'RB'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {trailerUrl && autoPlayTrailers && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#071801]/75 backdrop-blur-md border border-[#D8FF3D]/45">
+              {videoState.playing && (
+                <span className="inline-flex items-center gap-1.5 unr-kicker text-[7px] text-[#D8FF3D] px-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
+                  TRAILER {videoState.height ? `${videoState.height}p` : ''}
+                </span>
+              )}
+              <button
+                onClick={() => setTrailerMuted((m) => !m)}
+                className="p-1 rounded-full text-white hover:bg-white/14"
+                title={trailerMuted ? 'Nyalakan suara trailer' : 'Bisukan trailer'}
+              >
+                {trailerMuted ? <VolumeOffIcon className="w-4 h-4" /> : <VolumeOnIcon className="w-4 h-4" />}
+              </button>
+              <button
+                onClick={() => setTrailerPaused((p) => !p)}
+                className="p-1 rounded-full text-white hover:bg-white/14"
+                title={trailerPaused ? 'Putar trailer' : 'Jeda trailer'}
+              >
+                {trailerPaused ? <PlayIcon className="w-4 h-4" /> : <PauseIcon className="w-4 h-4" />}
+              </button>
+            </div>
+          )}
+
+          <TelemetryPill suspended={globalPaused} gamepadConnected={gamepadConnected} />
+
+          <span className="unr-terminal text-[22px] text-white tabular-nums px-1">{clock}</span>
+
+          <button
+            onClick={() => onOpenAi?.(activeGame)}
+            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-[9px] bg-[#884CFA]/25 border border-[#884CFA] text-xs font-semibold text-white hover:bg-[#884CFA]/40 transition"
+            title="AI Companion (Ctrl+Shift+A)"
+          >
+            <SparklesIcon className="w-3.5 h-3.5 text-[#D7C2FF]" />
+            AI
+          </button>
+
+          <button
+            onClick={onOpenControlCenter}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-[9px] bg-[#0D2405]/75 border border-white/12 text-[#DCEBD2] hover:text-[#D8FF3D] hover:border-[#D8FF3D]/60 transition"
+            title="Control Center"
+            aria-label="Control Center"
+          >
+            <SettingsIcon className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={onExitBigPicture}
+            className="inline-flex items-center gap-2 px-3.5 h-8 rounded-[9px] bg-[#0D2405]/75 border border-white/12 text-xs font-semibold text-white hover:border-[#D8FF3D]/60 transition"
+          >
+            <GamepadIcon className="w-4 h-4 text-[#D8FF3D]" />
+            Mode Desktop
+          </button>
+        </div>
+      </header>
+
+      {/* Mid-Left 10-Foot Hero Stage + Activity Telemetry Cards */}
+      <main className="relative z-10 flex-1 flex flex-col justify-center max-w-3xl py-2">
+        <AnimatePresence mode="wait">
+          {activeGame ? (
+            <motion.div
+              key={activeGame.id}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <span className={`px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] uppercase border ${sourceBadgeClasses(activeGame.source)}`}>
+                  {sourceDisplayName(activeGame.source)}
+                </span>
+                {isRunning && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] bg-[#12340A]/90 text-[#D8FF3D] border border-[#D8FF3D]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
+                    PLAYING
+                  </span>
+                )}
+                {activeGame.metadata?.genres?.slice(0, 3).map((g) => (
+                  <span
+                    key={g}
+                    className="text-[11px] font-bold uppercase tracking-widest text-[#DCEBD2]/70"
+                  >
+                    · {g}
+                  </span>
+                ))}
+              </div>
+
+              {showLogo ? (
+                <img
+                  src={activeGame.logo}
+                  alt={activeGame.name}
+                  onError={() => setLogoFailed(true)}
+                  className="max-h-28 max-w-md object-contain mb-3 drop-shadow-[0_14px_34px_rgba(0,0,0,0.95)]"
+                />
+              ) : (
+                <h1 className="unr-hero-title text-5xl md:text-[62px] leading-[0.92] uppercase text-white mb-2.5 line-clamp-2">
+                  {activeGame.name}
+                </h1>
+              )}
+
+              <div className="w-24 h-1 rounded-full bg-[#D8FF3D] mb-3" />
+
+              {activeGame.metadata?.description && (
+                <p className="text-sm text-[#DCEBD2]/90 line-clamp-2 mb-4 max-w-xl">
+                  {activeGame.metadata.description}
+                </p>
+              )}
+
+              {/* Activity & Playtime Telemetry Left-Accent Cards */}
+              <div className="flex flex-wrap items-center gap-2.5 mb-5">
+                <div className="px-3.5 py-2 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#D8FF3D]">
+                  <div className="text-[10px] uppercase tracking-wider text-[#DCEBD2]/60">Playtime</div>
+                  <div className="unr-terminal text-[18px] leading-tight text-white">{formatPlaytime(activeGame.playtimeMinutes)}</div>
+                </div>
+                <div className="px-3.5 py-2 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#2FA8FF]">
+                  <div className="text-[10px] uppercase tracking-wider text-[#DCEBD2]/60">Terakhir Main</div>
+                  <div className="unr-terminal text-[18px] leading-tight text-white">{formatLastPlayed(activeGame.lastPlayedAt)}</div>
+                </div>
+                {activeGame.metadata?.rating ? (
+                  <div className="px-3.5 py-2 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#FFB020]">
+                    <div className="text-[10px] uppercase tracking-wider text-[#DCEBD2]/60">Rating</div>
+                    <div className="unr-terminal text-[18px] leading-tight text-[#FFB020]">★ {activeGame.metadata.rating}</div>
+                  </div>
+                ) : null}
+                {activeGame.metadata?.released ? (
+                  <div className="px-3.5 py-2 rounded-[10px] bg-[#0D2405]/75 border border-white/10">
+                    <div className="text-[10px] uppercase tracking-wider text-[#DCEBD2]/60">Rilis</div>
+                    <div className="unr-terminal text-[18px] leading-tight text-white">{activeGame.metadata.released}</div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => onLaunch(activeGame.id)}
+                  disabled={isRunning}
+                  style={
+                    isRunning
+                      ? undefined
+                      : { boxShadow: '0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800' }
+                  }
+                  className={`inline-flex items-center gap-2.5 px-6 h-11 rounded-[11px] text-[15px] font-extrabold transition ${
+                    isRunning
+                      ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
+                      : 'bg-[#D8FF3D] text-[#071801] hover:bg-[#E4FF75] hover:scale-[1.02]'
+                  }`}
+                >
+                  <PlayIcon className="w-5 h-5" />
+                  {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
+                </button>
+
+                <button
+                  onClick={() => onOpenDetail(activeGame.id)}
+                  className="px-5 h-11 rounded-[11px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 text-sm font-semibold text-white hover:border-[#D8FF3D] transition"
+                >
+                  Detail &amp; Galeri
+                </button>
+
+                <button
+                  onClick={() => onToggleFavorite(activeGame)}
+                  className={`w-11 h-11 inline-flex items-center justify-center rounded-[11px] bg-[#12340A]/80 border transition ${
+                    activeGame.favorite
+                      ? 'text-[#FFB020] border-[#FFB020]/60'
+                      : 'text-[#DCEBD2]/75 border-white/12 hover:text-[#D8FF3D]'
+                  }`}
+                  aria-label="Favorit"
+                >
+                  <StarIcon filled={activeGame.favorite} className="w-5 h-5" />
+                </button>
+              </div>
+            </motion.div>
+          ) : (
+            <div className="glass-pill p-8 rounded-xl">
+              <h2 className="text-2xl font-bold text-white mb-2">Tidak ada game di kategori ini</h2>
+              <p className="text-sm text-[#DCEBD2]/75">
+                Tekan {glyphFamily === 'playstation' ? 'L1 / R1' : 'LB / RB'} untuk pindah kategori atau keluar ke Mode Desktop untuk menambahkan game.
+              </p>
+            </div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {/* Bottom Kinetic 3D Perspective Coverflow Carousel + Reflection Floor */}
+      <section className="relative z-10 pb-9">
+        {games.length > 0 && (
+          <div className="reflection-floor">
+            <div
+              className="flex items-center gap-5 overflow-x-auto no-scrollbar px-4 py-6"
+              style={{ perspective: '1100px' }}
+            >
+              {games.map((game, idx) => {
+                const delta = idx - safeIndex;
+                const dist = Math.abs(delta);
+                const focused = delta === 0;
+                const running = Boolean(runningMap[game.id]);
+                const rotateY = Math.max(-14, Math.min(14, delta * -5));
+                const scale = focused ? 1.09 : Math.max(0.84, 1 - dist * 0.045);
+                const translateY = focused ? -6 : Math.min(8, dist * 2);
+                const opacity = focused ? 1 : Math.max(0.55, 1 - dist * 0.14);
+
+                return (
+                  <button
+                    key={game.id}
+                    ref={(el) => {
+                      cardRefs.current[idx] = el;
+                    }}
+                    onClick={() => {
+                      if (focused) onLaunch(game.id);
+                      else onFocusIndex(idx);
+                    }}
+                    style={{
+                      transform: `perspective(1000px) rotateY(${rotateY}deg) translateY(${translateY}px) scale(${scale})`,
+                      opacity,
+                      boxShadow: focused
+                        ? '4px 4px 0 #D8FF3D, 0 14px 32px rgba(216, 255, 61, 0.24)'
+                        : '0 10px 24px rgba(0, 0, 0, 0.72)',
+                    }}
+                    className={`relative shrink-0 w-36 aspect-[2/3] rounded-[14px] overflow-hidden bg-[#0D2405] transition-all duration-300 ease-out ${
+                      focused ? 'z-20 border-2 border-[#D8FF3D]' : 'border border-white/10 hover:opacity-100'
+                    }`}
+                  >
+                    <GameCover game={game} variant="cover" />
+                    {focused && (
+                      <div
+                        aria-hidden="true"
+                        className="fresnel-rim pointer-events-none absolute inset-0 rounded-[14px] opacity-100"
+                      />
+                    )}
+                    {running && (
+                      <span className="absolute top-2.5 left-2.5 w-2.5 h-2.5 rounded-full bg-[#D8FF3D] ring-2 ring-[#071801] animate-pulse" />
+                    )}
+                    {game.favorite && (
+                      <span className="absolute top-2.5 right-2.5 text-[#FFB020]">
+                        <StarIcon filled className="w-3.5 h-3.5 drop-shadow" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <ControllerHud
+        visible
+        glyphFamily={glyphFamily}
+        hints={[
+          { key: 'confirm', label: 'Mainkan' },
+          { key: 'quickPlay', label: 'Detail' },
+          { key: 'secondary', label: 'Favorit' },
+          { key: 'bumpers', label: 'Kategori' },
+          { key: 'menu', label: 'Control Center' },
+        ]}
+      />
+      </div>
+    </motion.div>
+  );
+}

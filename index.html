@@ -1,61 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>File Organizer Pintar</title>
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-    <link rel="stylesheet" href="index.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#071801" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="UNRENDERED" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/src/assets/unrendered/logo/logo-unrendered.png" />
+    <title>UNRENDERED LAUNCHER</title>
   </head>
-
-  <!-- body -->
-  <body class="bg-[rgba(0,0,0,0.5)] text-white font-sans min-h-screen flex flex-col items-start">
-        
-      <!-- Header -->
-       <div class="w-full">
-        <header id="header" class="w-full fixed bg-black p-4 text-center">
-          <h1 class="text-2xl font-bold">🎮 Daftar Game Kamu</h1>
-        </header>
-       </div>
-      
-
-       <div class="mt-15 ml-5 grid grid-cols-1 items-start">
-          <!-- FilePicker -->
-          <button id="filePicker" class="shadow-2xl shadow-[#07cb0057] bg-gradient-to-r from-black via-black to-black hover:from-[#07cb003b] hover:to-[#07cb002a] hover:scale-125 transition-transform duration-300 ease-in-out text-white px-4 py-2 rounded mt-6">
-              📂 Scan Folder
-          </button>
-
-          <!-- ManualPicker -->
-            <button id="manualPicker" class="shadow-2xl shadow-[#07cb0057] bg-gradient-to-r from-black via-black to-black hover:from-[#07cb003b] hover:to-[#07cb002a] hover:scale-125 transition-transform duration-300 ease-in-out text-white px-4 py-2 rounded mt-6">
-              🎮 Chose File Game
-            </button>
-       </div>
-      
-
-      <!-- container--bagian ini akan menyimpan game yang sudah disimpan -->
-      <div class="containerGameList grid grid-cols-3 gap-4 p-5 mt-5 ml-5">
-        <!-- ini adalah isi dari containernya -->
-      </div>
-
-      <template id="webviewTemplate">
-        <div class="fixed top-0 left-0 w-full h-full bg-black bg-opacity-80 z-50 flex justify-center items-center">
-          <div class="bg-gray-900 p-4 rounded w-[90%] h-[90%] relative overflow-hidden">
-            <h2 class="text-white text-lg mb-2">Cari Gambar dari Google</h2>
-            <div class="flex gap-2 mb-4">
-              <input type="text" id="webviewSearchQuery" class="flex-1 bg-gray-700 p-2 rounded text-white" placeholder="Nama game...">
-              <button id="webviewSearchBtn" class="bg-blue-600 px-4 py-2 rounded text-white">Cari</button>
-            </div>
-            <webview id="googleImageWebview" src="" class="w-full h-[80%] rounded border border-gray-700" allowpopups></webview>
-            <button id="webviewCloseBtn" class="absolute top-2 right-2 bg-red-600 px-3 py-1 rounded text-white">✖</button>
-            <p class="text-sm text-gray-300 mt-2">Klik kanan gambar → Salin alamat gambar → Tempel ke input cover.</p>
-          </div>
-        </div>
-      </template>
-      
-
-      <!-- Renderer Script -->
-
-
-    <script src="renderer.js"></script>
+  <body class="bg-[#071801] text-[#DCEBD2] antialiased selection:bg-[#D8FF3D]/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

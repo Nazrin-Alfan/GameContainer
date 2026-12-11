@@ -3,7 +3,12 @@ node_modules/
 
 # Build output / binaries
 dist/
+release/
 out/
+
+# Environment / Secrets
+.env
+.env.*
 
 # Logs / OS files
 *.log

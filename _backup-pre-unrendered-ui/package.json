@@ -1,0 +1,65 @@
+{
+  "name": "game-container",
+  "version": "2.0.0",
+  "description": "Modern Windows PC Game Launcher",
+  "main": "electron/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "vite build && electron-builder"
+  },
+  "keywords": [
+    "game-launcher",
+    "electron",
+    "windows"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "framer-motion": "^15.0.1",
+    "hls.js": "^1.7.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^38.1.2",
+    "electron-builder": "^26.0.12",
+    "tailwindcss": "^4.1.13",
+    "vite": "^6.2.0"
+  },
+  "build": {
+    "appId": "com.gamecontainer.app",
+    "productName": "GameContainer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "electron/gamepad-home-watcher.ps1",
+      "electron/gamebar-helper.ps1"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GameContainer"
+    }
+  }
+}

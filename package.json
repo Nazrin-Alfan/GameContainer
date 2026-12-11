@@ -1,35 +1,69 @@
 {
-  "name": "project",
-  "version": "1.0.0",
-  "description": "",
-  "main": "main.js",
+  "name": "game-container",
+  "version": "2.0.0",
+  "description": "UNRENDERED LAUNCHER — Modern Windows PC Game Launcher",
+  "main": "electron/main.js",
+  "type": "commonjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
     "start": "electron .",
-    "dist": "electron-builder",
-    "build:css": "tailwindcss build tailwind.css -o output.css"
+    "test": "node --test test/*.test.mjs",
+    "dist": "vite build && electron-builder"
   },
-  "keywords": [],
+  "keywords": [
+    "game-launcher",
+    "electron",
+    "windows"
+  ],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "dependencies": {
+    "framer-motion": "^15.0.1",
+    "hls.js": "^1.7.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
   "devDependencies": {
-    "autoprefixer": "^10.4.21",
+    "@tailwindcss/vite": "^4.1.13",
+    "@vitejs/plugin-react": "^4.3.4",
     "electron": "^38.1.2",
     "electron-builder": "^26.0.12",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.13"
+    "tailwindcss": "^4.1.13",
+    "vite": "^6.2.0"
   },
-  "dependencies": {
-    "@tailwindcss/postcss": "^4.1.13",
-    "electron": "^27.0.0",
-    "file-icon": "^6.0.0",
-    "file-icon-extractor": "^1.0.4",
-    "node-fetch": "^2.7.0",
-    "node-windows": "^1.0.0-beta.8",
-    "shortcut": "^0.0.4",
-    "win-shortcut": "^1.0.3",
-    "win-version-info": "^6.0.1",
-    "windows-shortcuts": "^0.1.6"
+  "build": {
+    "appId": "com.unrendered.launcher",
+    "productName": "UNRENDERED LAUNCHER",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "electron/gamepad-home-watcher.ps1",
+      "electron/gamebar-helper.ps1"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "UNRENDERED LAUNCHER",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico"
+    }
   }
 }
