@@ -36,6 +36,7 @@
   "build": {
     "appId": "com.unrendered.launcher",
     "productName": "UNRENDERED LAUNCHER",
+    "afterPack": "scripts/after-pack-icon.cjs",
     "directories": {
       "output": "release"
     },
