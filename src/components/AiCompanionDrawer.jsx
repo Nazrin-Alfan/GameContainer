@@ -425,6 +425,38 @@ function ProposalCard({
     );
   }
 
+  if (proposal.type === 'save_native_map_pack') {
+    const count = Array.isArray(proposal.markers) ? proposal.markers.length : 0;
+    if (!count) return null;
+    return (
+      <div className="mt-2.5 p-3 rounded-[10px] bg-[#D8FF3D]/10 border border-[#D8FF3D]/45 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="unr-kicker text-[7.5px] text-[#D8FF3D]">RAKITAN PETA NATIVE</div>
+            <div className="text-xs font-bold text-white mt-0.5 truncate">
+              {proposal.label || 'Peta Native'} ({count} marker)
+            </div>
+            {proposal.reason && (
+              <div className="text-[11px] text-[#DCEBD2]/75 mt-0.5">{proposal.reason}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={isApplied || isApplying}
+            onClick={() => onApply(effectiveProposal, proposalKey)}
+            className={`px-3 py-1 rounded-lg text-[11px] font-extrabold shrink-0 transition ${
+              isApplied
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-60'
+            }`}
+          >
+            {isApplied ? 'Terpasang ✓' : isApplying ? 'Memasang...' : 'Rakit Peta'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return null;
 }
 

@@ -1300,7 +1300,7 @@ function isBotwGame(game) {
   return Boolean(baseDir && fs.existsSync(path.join(baseDir, 'save', 'save_0')));
 }
 
-function readBotwGameState(game) {
+function findNewestBotwSaveSlot(game) {
   const candidateRoots = Array.from(
     new Set(
       [game?.installDir, game?.path ? path.dirname(game.path) : ''].filter(
@@ -1350,7 +1350,12 @@ function readBotwGameState(game) {
 
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  const newest = candidates[0];
+  return candidates[0];
+}
+
+function readBotwGameState(game) {
+  const newest = findNewestBotwSaveSlot(game);
+  if (!newest) return null;
 
   const cacheKey = `${game?.id || 'botw'}:botw:${newest.gdPath}:${Math.round(newest.mtimeMs)}:${newest.size}`;
   if (stateReadCache.has(cacheKey)) {
@@ -1591,6 +1596,9 @@ module.exports = {
   parseLongshotCaptionBuffer,
   parseLongshotProgressBuffer,
   botwCrc32,
+  detectBotwEndianness,
+  parseBotwHashPairs,
+  findNewestBotwSaveSlot,
   parseBotwSaveBuffers,
   parsePalworldLevelMetaGvas,
   parsePalworldPlayerGvas,

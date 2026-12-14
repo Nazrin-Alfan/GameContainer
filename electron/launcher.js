@@ -81,6 +81,7 @@ async function launchGame(game, settings = {}, mainWindow = null, onSessionEnd =
     if (typeof onSessionEnd === 'function') {
       onSessionEnd({
         id: game.id,
+        pid: session.pid || null,
         addedMinutes,
         lastPlayedAt: session.lastPlayedAt,
         durationSec,
@@ -182,6 +183,7 @@ async function launchGame(game, settings = {}, mainWindow = null, onSessionEnd =
       cwd,
       detached: false,
       windowsHide: false,
+      stdio: 'ignore',
     });
   } catch (err) {
     return { success: false, error: `Gagal menjalankan game: ${err.message}` };

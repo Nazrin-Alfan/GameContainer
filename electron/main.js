@@ -145,6 +145,7 @@ const {
 } = require('./gameBarSystem');
 const { evaluateGameSafety } = require('./antiCheatDetector');
 const { readGameProgressState } = require('./gameStateReader');
+const { clearMemoryAnchorCache } = require('./memoryReader');
 const { analyzeGameStateWithAi } = require('./stateAnalyzer');
 const activeStateAnalyses = new Map();
 const {
@@ -176,6 +177,14 @@ const {
   addCustomMapUrl,
   readLocalMapImageDataUrl,
 } = require('./mapStore');
+const {
+  loadCustomNativeMapPack,
+  saveCustomNativeMapPack,
+  loadCachedNativeMapPackSync,
+  resolveNativeMapPackForGame,
+  readSaveCollectedMarkers,
+  computeWaypointNavigation,
+} = require('./nativeMapPack');
 const { createGpsTracker } = require('./gpsTracker');
 const {
   computeDaysSincePlayed,
@@ -256,14 +265,67 @@ const MOBILE_SYNC_CHANNELS = new Set([
   'game-status-changed',
   'ai-quick-capture',
   'map-config-updated',
+  'map-collectibles-updated',
   'gps-position-updated',
   'notes-updated',
   'lore-archive-updated',
 ]);
 
+const lastSaveCheckByGame = new Map();
+const lastSaveMtimeByGame = new Map();
+
+async function handleGpsPositionSideEffects(snapshot) {
+  const key = String(snapshot?.gameId || '').trim();
+  const pos = snapshot?.position;
+  if (!key || !pos) return;
+  const games = loadGames();
+  const game = key !== 'global' ? games.find((g) => g.id === key) || null : null;
+  const userDataDir = app.getPath('userData');
+  const cfg = loadGameMapConfig(key, userDataDir);
+  const tilePreset = game ? resolveTilePresetForGame(game) : null;
+  const cachedPack = loadCachedNativeMapPackSync(game, userDataDir);
+
+  if (cfg.activeWaypoint) {
+    const nav = computeWaypointNavigation(pos, cfg.activeWaypoint, cachedPack?.bounds || tilePreset?.bounds);
+    if (nav?.arrived) {
+      const wp = cfg.activeWaypoint;
+      const shouldMark = /^(shrine|tower|korok|pin)-/i.test(wp.id || '');
+      const nextCompleted = shouldMark
+        ? Array.from(new Set([wp.id, ...(cfg.completedMarkerIds || [])])).slice(0, 2000)
+        : cfg.completedMarkerIds || [];
+      saveGameMapConfig(key, { activeWaypoint: null, completedMarkerIds: nextCompleted }, userDataDir);
+      const bundle = await handleGetGameMapBundle(key);
+      broadcastToWindows('map-config-updated', bundle);
+      syncPinnedHudWindow(loadSettings());
+      broadcastToWindows('gamebar-toast', {
+        title: 'Tujuan Tercapai',
+        message: wp.label,
+        ok: true,
+      });
+    }
+  }
+
+  const now = Date.now();
+  if (game && cachedPack && now - (lastSaveCheckByGame.get(key) || 0) >= 4000) {
+    lastSaveCheckByGame.set(key, now);
+    const saveRes = readSaveCollectedMarkers(game, cachedPack);
+    if (saveRes.saveMtimeMs > 0 && saveRes.saveMtimeMs !== lastSaveMtimeByGame.get(key)) {
+      lastSaveMtimeByGame.set(key, saveRes.saveMtimeMs);
+      broadcastToWindows('map-collectibles-updated', {
+        gameId: key,
+        collectedIds: saveRes.collectedIds,
+        stats: saveRes.stats,
+        saveLabel: saveRes.saveLabel,
+        saveMtimeMs: saveRes.saveMtimeMs,
+      });
+    }
+  }
+}
+
 const gpsTracker = createGpsTracker({
   onPositionUpdate: (snapshot) => {
     broadcastToWindows('gps-position-updated', snapshot);
+    handleGpsPositionSideEffects(snapshot).catch(() => {});
   },
   getGameById: (id) => loadGames().find((g) => g.id === id) || null,
   getActiveSessions: () => getActiveSessions(),
@@ -307,6 +369,9 @@ function buildGameBarStatePayload() {
     })
     .filter(Boolean);
   const activeGame = runningGames[0] || null;
+  const wpCfg = loadGameMapConfig(activeGame?.id || 'global');
+  const wpPack = activeGame ? loadCachedNativeMapPackSync(activeGame, app.getPath('userData')) : null;
+  const wpTile = activeGame ? resolveTilePresetForGame(activeGame) : null;
   return {
     open: gameBarOpen,
     activeGame,
@@ -321,6 +386,8 @@ function buildGameBarStatePayload() {
     documentMode: gameBarState.documentMode || '',
     settings,
     recordingStatus: recordingHudStatus,
+    activeWaypoint: wpCfg?.activeWaypoint || null,
+    mapBounds: wpPack?.bounds || wpTile?.bounds || null,
   };
 }
 
@@ -354,8 +421,8 @@ function destroyGameBarAndHud() {
 }
 
 function getHudWindowBounds(position = 'top-left', wa = { x: 0, y: 0, width: 1280, height: 720 }, pins = {}) {
-  const w = 310;
-  const h = pins?.minimap ? 500 : 360;
+  const w = pins?.minimap ? 340 : 310;
+  const h = pins?.minimap ? 540 : 360;
   const pad = 16;
   const isRight = position === 'top-right' || position === 'bottom-right';
   const isBottom = position === 'bottom-left' || position === 'bottom-right';
@@ -383,12 +450,21 @@ function attachWebviewSecurityGuard(win) {
 
 function syncPinnedHudWindow(settings = loadSettings()) {
   const pins = settings?.gameBarPinnedWidgets || {};
+  const games = loadGames();
+  const sessions = getActiveSessions();
+  const activeGame = sessions.length > 0 ? games.find((g) => g.id === sessions[0].id) || null : null;
+  const wpCfg = loadGameMapConfig(activeGame?.id || 'global');
+  const wpPack = activeGame ? loadCachedNativeMapPackSync(activeGame, app.getPath('userData')) : null;
+  const wpTile = activeGame ? resolveTilePresetForGame(activeGame) : null;
+  const activeWaypoint = wpCfg?.activeWaypoint || null;
+
   const anyPinned = Boolean(
     pins.performance ||
       pins.clock ||
       pins.media ||
       pins.notes ||
       pins.minimap ||
+      activeWaypoint ||
       recordingHudStatus.recording ||
       recordingHudStatus.replayArmed ||
       recordingHudStatus.micMuted
@@ -404,13 +480,12 @@ function syncPinnedHudWindow(settings = loadSettings()) {
   const disp = screen.getPrimaryDisplay();
   const wa = disp?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
   const bounds = getHudWindowBounds(settings.gameBarHudPosition || 'top-left', wa, pins);
-  const games = loadGames();
-  const sessions = getActiveSessions();
-  const activeGame = sessions.length > 0 ? games.find((g) => g.id === sessions[0].id) || null : null;
   const payload = {
     settings,
     activeGame: activeGame ? { ...activeGame, startedAt: sessions[0].startedAt } : null,
     recordingStatus: recordingHudStatus,
+    activeWaypoint,
+    mapBounds: wpPack?.bounds || wpTile?.bounds || null,
   };
 
   if (!pinnedHudWindow || pinnedHudWindow.isDestroyed()) {
@@ -456,6 +531,7 @@ function syncPinnedHudWindow(settings = loadSettings()) {
     }
   } else {
     pinnedHudWindow.setBounds(bounds);
+    pinnedHudWindow.setFocusable(Boolean(pins.minimap));
     pinnedHudWindow.setIgnoreMouseEvents(settings.gameBarHudClickThrough !== false, { forward: true });
     pinnedHudWindow.setAlwaysOnTop(true, 'screen-saver');
     pinnedHudWindow.showInactive();
@@ -1372,7 +1448,7 @@ async function handleLaunchGame(gameId) {
     game,
     settings,
     mainWindow,
-    ({ id, addedMinutes, lastPlayedAt, durationSec, startedAt, exitCode, forceClosed }) => {
+    ({ id, pid, addedMinutes, lastPlayedAt, durationSec, startedAt, exitCode, forceClosed }) => {
       const latest = loadGames();
       const idx = latest.findIndex((g) => g.id === id);
       let endedGame = game;
@@ -1388,6 +1464,7 @@ async function handleLaunchGame(gameId) {
       if (getRunningIds().length === 0 || (overlayGame && overlayGame.id === id)) {
         destroyInGameOverlay();
       }
+      if (pid) clearMemoryAnchorCache(pid);
       gpsTracker.stop(id);
       pushGameBarState();
       syncPinnedHudWindow(loadSettings());
@@ -1423,7 +1500,7 @@ async function handleLaunchGame(gameId) {
     syncPinnedHudWindow(settings);
     if (evaluateGameSafety(game).allowed) {
       const mapCfg = loadGameMapConfig(game.id);
-      if (mapCfg.gpsEnabled) {
+      if (mapCfg.gpsEnabled && Boolean(settings.gameBarPinnedWidgets?.minimap)) {
         gpsTracker.start(game.id);
       }
     }
@@ -2058,7 +2135,69 @@ async function handleAiApplyAction(action = {}) {
     };
   }
 
+  if (action.type === 'save_native_map_pack') {
+    const targetGameId = String(gameId || '').trim() || 'global';
+    const userDataDir = app.getPath('userData');
+    const savedPack = saveCustomNativeMapPack(
+      targetGameId,
+      {
+        label: action.label || 'Peta Native Ekstraksi AI',
+        source: 'rea-extracted',
+        bounds: action.bounds || null,
+        categories: action.categories || [],
+        markers: action.markers || [],
+      },
+      userDataDir
+    );
+    if (!savedPack.ok) {
+      return { ok: false, error: savedPack.error || 'Gagal menyimpan paket peta native.' };
+    }
+    const cfgPatch = { mode: 'native' };
+    if (action.localImagePath && fs.existsSync(action.localImagePath)) {
+      cfgPatch.localImagePath = action.localImagePath;
+    }
+    saveGameMapConfig(targetGameId, cfgPatch, userDataDir);
+    const bundle = await handleGetGameMapBundle(targetGameId);
+    broadcastToWindows('map-config-updated', bundle);
+    syncPinnedHudWindow(loadSettings());
+    return {
+      ok: true,
+      bundle,
+      message: `Paket Peta Native "${savedPack.pack.label}" (${savedPack.pack.markers.length} marker) berhasil dirakit.`,
+    };
+  }
+
   return { ok: false, error: 'Jenis aksi tidak dikenali.' };
+}
+
+async function handleGetNativeMapPack(gameId = 'global', opts = {}) {
+  const key = String(gameId || 'global').trim() || 'global';
+  const games = loadGames();
+  const game = key !== 'global' ? games.find((g) => g.id === key) || null : null;
+  if (!game) {
+    return { ok: true, gameId: key, hasPack: false, pack: null, collectedIds: [], stats: {}, saveLabel: '' };
+  }
+  const userDataDir = app.getPath('userData');
+  const pack = await resolveNativeMapPackForGame(game, userDataDir, {
+    forceRefresh: Boolean(opts?.forceRefresh),
+  });
+  if (!pack) {
+    return { ok: true, gameId: key, hasPack: false, pack: null, collectedIds: [], stats: {}, saveLabel: '' };
+  }
+  const saveRes = readSaveCollectedMarkers(game, pack);
+  if (saveRes.saveMtimeMs > 0) {
+    lastSaveMtimeByGame.set(key, saveRes.saveMtimeMs);
+  }
+  return {
+    ok: true,
+    gameId: key,
+    hasPack: true,
+    pack,
+    collectedIds: saveRes.collectedIds,
+    stats: saveRes.stats,
+    saveLabel: saveRes.saveLabel,
+    saveMtimeMs: saveRes.saveMtimeMs,
+  };
 }
 
 async function handleGetGameMapBundle(gameId = 'global') {
@@ -2067,6 +2206,8 @@ async function handleGetGameMapBundle(gameId = 'global') {
   const game = key !== 'global' ? games.find((g) => g.id === key) || null : null;
   const presets = game ? resolvePresetMapsForGame(game) : [];
   const tilePreset = game ? resolveTilePresetForGame(game) : null;
+  const userDataDir = app.getPath('userData');
+  const hasNativePack = Boolean(game && (tilePreset || loadCustomNativeMapPack(key, userDataDir)));
   const config = loadGameMapConfig(key);
   const activeUrl =
     config.selectedUrl ||
@@ -2091,12 +2232,23 @@ async function handleGetGameMapBundle(gameId = 'global') {
     }
   }
 
+  if (
+    game &&
+    config.gpsEnabled &&
+    evaluateGameSafety(game).allowed &&
+    getActiveSessions().some((s) => s.id === key) &&
+    !gpsTracker.getSnapshot(key).enabled
+  ) {
+    gpsTracker.start(key);
+  }
+
   return {
     ok: true,
     gameId: key,
     gameName: game?.name || 'Umum',
     presets,
     tilePreset,
+    hasNativePack,
     config,
     activeUrl,
     localImageDataUrl,
@@ -2107,8 +2259,20 @@ async function handleGetGameMapBundle(gameId = 'global') {
 
 async function handleSaveGameMapConfig({ gameId = 'global', partial = {} } = {}) {
   const key = String(gameId || 'global').trim() || 'global';
-  const nextCfg = saveGameMapConfig(key, partial);
-  if (typeof partial?.gpsEnabled === 'boolean') {
+  let nextPartial = partial && typeof partial === 'object' ? { ...partial } : {};
+  const game = key !== 'global' ? loadGames().find((g) => g.id === key) || null : null;
+  if (
+    nextPartial.activeWaypoint &&
+    game &&
+    evaluateGameSafety(game).allowed &&
+    getActiveSessions().some((s) => s.id === key) &&
+    !gpsTracker.getSnapshot(key).enabled
+  ) {
+    const started = gpsTracker.start(key);
+    if (started?.ok) nextPartial.gpsEnabled = true;
+  }
+  const nextCfg = saveGameMapConfig(key, nextPartial);
+  if (typeof nextPartial?.gpsEnabled === 'boolean') {
     if (nextCfg.gpsEnabled) {
       gpsTracker.start(key);
     } else {
@@ -2278,9 +2442,17 @@ function ensureMobileBridge() {
       },
       mapGetBundle: (gameId) => handleGetGameMapBundle(gameId),
       mapSaveConfig: (opts) => handleSaveGameMapConfig(opts || {}),
+      mapGetNativePack: (gameId, opts) => handleGetNativeMapPack(gameId, opts),
       gpsGetState: (gameId) => gpsTracker.getSnapshot(gameId),
-      gpsStart: (gameId) => gpsTracker.start(gameId),
-      gpsStop: (gameId) => gpsTracker.stop(gameId),
+      gpsStart: (gameId) => {
+        const res = gpsTracker.start(gameId);
+        if (res?.ok && gameId) saveGameMapConfig(gameId, { gpsEnabled: true });
+        return res;
+      },
+      gpsStop: (gameId) => {
+        if (gameId) saveGameMapConfig(gameId, { gpsEnabled: false });
+        return gpsTracker.stop(gameId);
+      },
       gpsClearTrail: (gameId) => gpsTracker.clearTrail(gameId),
       loadGames: () => loadGames(),
       getHardwareProfile: (forceRefresh = false) =>
@@ -3147,6 +3319,12 @@ function registerIpcHandlers() {
     pushGameBarState();
     return saved;
   });
+  ipcMain.handle('hud:setInteractive', (_event, interactive) => {
+    if (!pinnedHudWindow || pinnedHudWindow.isDestroyed()) return false;
+    const shouldIgnore = interactive ? false : loadSettings().gameBarHudClickThrough !== false;
+    pinnedHudWindow.setIgnoreMouseEvents(shouldIgnore, { forward: true });
+    return true;
+  });
   ipcMain.handle('gamebar:setRecordingStatus', (_event, status = {}) => {
     recordingHudStatus = {
       ...recordingHudStatus,
@@ -3204,6 +3382,7 @@ function registerIpcHandlers() {
   // Per-Game Interactive Map & Live GPS
   ipcMain.handle('map:getBundle', (_event, gameId) => handleGetGameMapBundle(gameId));
   ipcMain.handle('map:saveConfig', (_event, opts) => handleSaveGameMapConfig(opts || {}));
+  ipcMain.handle('map:getNativePack', (_event, gameId, opts) => handleGetNativeMapPack(gameId, opts));
   ipcMain.handle('gps:getState', (_event, gameId) => gpsTracker.getSnapshot(gameId));
   ipcMain.handle('gps:start', (_event, gameId) => {
     const res = gpsTracker.start(gameId);

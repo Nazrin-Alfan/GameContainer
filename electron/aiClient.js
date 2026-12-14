@@ -331,6 +331,10 @@ function buildCompanionSystemPrompt({
     '9) Menetapkan Peta Interaktif untuk Game (gunakan saat user meminta mencari atau memasang peta interaktif game):',
     '```gc-action',
     '{"type":"set_game_map","gameId":"<id>","label":"Nama Peta","url":"https://...","reason":"Peta interaktif komunitas"}',
+    '```',
+    '10) Merakit Paket Peta Native Lokal (gunakan saat kamu mengekstrak koordinat marker dari file game/REA/dataset):',
+    '```gc-action',
+    '{"type":"save_native_map_pack","gameId":"<id>","label":"Nama Peta Native","bounds":{"minX":-6000,"maxX":6288,"minZ":-5000,"maxZ":5240},"categories":[{"id":"shrine","label":"Shrine","color":"#2FA8FF"}],"markers":[{"id":"m1","cat":"shrine","label":"Nama Titik","x":0,"z":0,"flag":""}],"reason":"Paket peta native lokal"}',
     '```'
   );
 

@@ -622,23 +622,6 @@ public static class GameBarBridge {
         return Convert.ToBase64String(dst, 0, (int)Math.Min(got, (long)uncompLen));
     }
 
-    public static string ReadProcessMemorySlice(int pid, long address, int size) {
-        if (pid <= 4 || address <= 0 || size <= 0) return "";
-        int capped = Math.Min(size, 4096);
-        IntPtr hProc = OpenProcess(0x0010, false, pid);
-        if (hProc == IntPtr.Zero) return "";
-        try {
-            byte[] buf = new byte[capped];
-            IntPtr readBytes = IntPtr.Zero;
-            if (!ReadProcessMemory(hProc, new IntPtr(address), buf, capped, out readBytes)) return "";
-            int len = readBytes.ToInt32();
-            if (len <= 0) return "";
-            return Convert.ToBase64String(buf, 0, Math.Min(len, capped));
-        } finally {
-            CloseHandle(hProc);
-        }
-    }
-
     private static bool TryGetModuleRaw(int pid, string moduleName, out string foundName, out long baseAddr, out int modSize) {
         foundName = "";
         baseAddr = 0;
@@ -1374,10 +1357,6 @@ while ($true) {
             'oodle_decompress_file' {
                 $data = @{ base64 = [GameBarBridge]::DecompressOodleFile([string]$a.dllPath, [string]$a.filePath) }
             }
-            'memory_read_slice' {
-                $addrParsed = [Int64]::Parse([string]$a.address)
-                $data = @{ base64 = [GameBarBridge]::ReadProcessMemorySlice([int]$a.pid, $addrParsed, [int]$a.size) }
-            }
             'memory_module_info' {
                 $data = [GameBarBridge]::GetModuleInfo([int]$a.pid, [string]$a.moduleName)
             }
@@ -1399,17 +1378,6 @@ while ($true) {
                     $lens = [int[]]@($fields | ForEach-Object { if ($null -ne $_.length) { [int]$_.length } else { 64 } })
                     $data = [GameBarBridge]::ReadPointerChains([int]$a.pid, $names, $bases, $csvs, $types, $lens)
                 }
-            }
-            'memory_find_pid' {
-                $names = [string[]]@($a.names | ForEach-Object { [string]$_ })
-                $data = [GameBarBridge]::FindPidByNames($names)
-            }
-            'memory_scan_value' {
-                $maxRes = if ($null -ne $a.maxResults) { [int]$a.maxResults } else { 50000 }
-                $data = [GameBarBridge]::ScanProcessValue([int]$a.pid, [string]$a.type, [double]$a.value, $maxRes)
-            }
-            'memory_filter_scan' {
-                $data = [GameBarBridge]::FilterProcessScan([int]$a.pid, [string]$a.type, [double]$a.value)
             }
             'gps_read_botw_sw' {
                 $pAddr = [Int64]::Parse([string]$a.playerInfoAddr)

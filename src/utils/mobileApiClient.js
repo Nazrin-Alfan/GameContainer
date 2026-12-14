@@ -225,6 +225,7 @@ export function installMobileApiShim() {
     notesSave: (opts) => callRpc('notesSave', [opts]),
     mapGetBundle: (gameId) => callRpc('mapGetBundle', [gameId]),
     mapSaveConfig: (opts) => callRpc('mapSaveConfig', [opts]),
+    mapGetNativePack: (gameId, opts) => callRpc('mapGetNativePack', [gameId, opts]),
     gpsGetState: (gameId) => callRpc('gpsGetState', [gameId]),
     gpsStart: (gameId) => callRpc('gpsStart', [gameId]),
     gpsStop: (gameId) => callRpc('gpsStop', [gameId]),
@@ -243,6 +244,7 @@ export function installMobileApiShim() {
     onNotesUpdated: (cb) => subscribeChannel('notes-updated', cb),
     onLoreArchiveUpdated: (cb) => subscribeChannel('lore-archive-updated', cb),
     onMapConfigUpdated: (cb) => subscribeChannel('map-config-updated', cb),
+    onMapCollectiblesUpdated: (cb) => subscribeChannel('map-collectibles-updated', cb),
     onGpsPositionUpdated: (cb) => subscribeChannel('gps-position-updated', cb),
 
     pickFolder: async () => null,

@@ -578,26 +578,6 @@ async function decompressOodleSaveFile(dllPath, filePath) {
   }
 }
 
-async function readProcessMemorySlice(pid, address, size = 64) {
-  const cleanPid = Number(pid);
-  const cleanSize = Math.max(1, Math.min(4096, Number(size) || 64));
-  const cleanAddr = String(address || '').trim();
-  if (!Number.isFinite(cleanPid) || cleanPid <= 4 || !/^\d+$/.test(cleanAddr)) {
-    return null;
-  }
-  try {
-    const data = await sendHelperCommand(
-      'memory_read_slice',
-      { pid: cleanPid, address: cleanAddr, size: cleanSize },
-      2000
-    );
-    const b64 = String(data?.base64 || '');
-    return b64 ? Buffer.from(b64, 'base64') : null;
-  } catch {
-    return null;
-  }
-}
-
 async function getProcessModuleInfo(pid, moduleName = '') {
   const cleanPid = Number(pid);
   if (!Number.isFinite(cleanPid) || cleanPid <= 4) {
@@ -750,7 +730,6 @@ module.exports = {
   setWindowsGameMode,
   checkRuntimeAntiCheatSafety,
   decompressOodleSaveFile,
-  readProcessMemorySlice,
   getProcessModuleInfo,
   scanProcessModuleAob,
   readProcessPointerBatch,

@@ -271,6 +271,9 @@ export function MobileCompanionView() {
         setState((p) => ({ ...p, games: payload.games }));
       }
     });
+    const unsubGameStatus = window.api.onGameStatusChanged(() => {
+      refreshState().catch(() => {});
+    });
     const unsubStateProg = window.api.onStateAnalysisProgress((ev) => {
       if (!ev || ev.gameId !== state.activeGame?.id) return;
       if (ev.stage === 'done') {
@@ -288,6 +291,7 @@ export function MobileCompanionView() {
       unsubState();
       unsubToast();
       unsubLib();
+      unsubGameStatus();
       unsubStateProg();
     };
   }, [authenticated, refreshState, refreshAudio, refreshMedia, showToast, state.activeGame?.id]);
@@ -304,6 +308,9 @@ export function MobileCompanionView() {
     }
     if (activeTab === 'audio') {
       refreshAudio().catch(() => {});
+    }
+    if (activeTab === 'map') {
+      refreshState().catch(() => {});
     }
     if (activeTab === 'perf') {
       let alive = true;

@@ -349,6 +349,18 @@ async function readLiveMemoryState(game, pid, userDataDir = '') {
   };
 }
 
+function clearMemoryAnchorCache(pid = 0) {
+  const cleanPid = Number(pid);
+  if (cleanPid > 0) {
+    const prefix = `${cleanPid}:`;
+    for (const key of resolvedAnchorCache.keys()) {
+      if (key.startsWith(prefix)) resolvedAnchorCache.delete(key);
+    }
+    return;
+  }
+  resolvedAnchorCache.clear();
+}
+
 module.exports = {
   parseAobPattern,
   validateMemoryProfile,
@@ -356,4 +368,5 @@ module.exports = {
   loadUserMemoryProfiles,
   findMatchingMemoryProfile,
   readLiveMemoryState,
+  clearMemoryAnchorCache,
 };

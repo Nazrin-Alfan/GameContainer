@@ -105,12 +105,20 @@ const {
   deleteLocalMapPin,
 } = require('../electron/mapStore.js');
 const {
+  buildBotwPackFromZeldaMods,
+  matchBotwSaveCollectibles,
+  computeWaypointNavigation,
+  saveCustomNativeMapPack,
+  loadCustomNativeMapPack,
+} = require('../electron/nativeMapPack.js');
+const {
   parseSavageWindTables,
   computeCalibrationFromTwoPoints,
   projectWorldToMapPercent,
   isBotwGame,
   createGpsTracker,
 } = require('../electron/gpsTracker.js');
+const { clearMemoryAnchorCache } = require('../electron/memoryReader.js');
 const {
   computeDaysSincePlayed,
   getCachedGameRecap,
@@ -2837,6 +2845,173 @@ test('Live GPS Engine: projection, calibration, tile preset, mapStore GPS config
     const stopRes = tracker.stop(botwGame.id);
     assert.equal(stopRes.ok, true);
     assert.equal(stopRes.snapshot.enabled, false);
+
+    assert.doesNotThrow(() => clearMemoryAnchorCache(1234));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Live GPS Engine: numeric startedAt boot guard blocks RAM read during first 8s', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-gps-boot-test-'));
+  const swRealDir = 'D:\\Game Directory\\Switch Game\\Zelda Breath Of The Wild\\Savage Wind';
+  const hasRealSwDll = fs.existsSync(path.join(swRealDir, 'extracted', 'swgame.dll'));
+  const game = {
+    id: 'botw-boot',
+    name: 'The Legend of Zelda: Breath of the Wild',
+    path: hasRealSwDll ? path.join(swRealDir, 'savagewind.exe') : path.join(tmpDir, 'savagewind.exe'),
+    installDir: hasRealSwDll ? swRealDir : tmpDir,
+  };
+  let startedAt = Date.now();
+  let poseCalls = 0;
+  const tracker = createGpsTracker({
+    getGameById: (id) => (id === game.id ? game : null),
+    getActiveSessions: () => [{ id: game.id, pid: 4242, startedAt }],
+    userDataDir: tmpDir,
+    readPose: async () => {
+      poseCalls += 1;
+      return { ok: false };
+    },
+  });
+
+  try {
+    tracker.start(game.id);
+    await new Promise((r) => setTimeout(r, 60));
+    const snapBoot = tracker.getSnapshot(game.id);
+    assert.equal(poseCalls, 0);
+    if (snapBoot.source === 'idle') {
+      assert.equal(snapBoot.statusText, 'Menunggu inisialisasi game...');
+    }
+    tracker.stop(game.id);
+
+    startedAt = Date.now() - 10000;
+    tracker.start(game.id);
+    await new Promise((r) => setTimeout(r, 60));
+    const snapReady = tracker.getSnapshot(game.id);
+    if (hasRealSwDll) {
+      assert.ok(poseCalls >= 1);
+    } else if (snapReady.source === 'idle') {
+      assert.notEqual(snapReady.statusText, 'Menunggu inisialisasi game...');
+    }
+  } finally {
+    tracker.stop(game.id);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Open-source catalog priority, Native Map Pack, BotW Save Auto-Hide, and Waypoint HUD math', () => {
+  // 1. Open-source map priority in mapCatalog
+  for (const name of ['The Witcher 3: Wild Hunt', 'Red Dead Redemption 2', 'Palworld', 'Genshin Impact']) {
+    const presets = resolvePresetMapsForGame({ name });
+    assert.ok(presets.length > 0, `Expected presets for ${name}`);
+    assert.equal(presets[0].openSource, true, `Expected first preset to be openSource for ${name}`);
+  }
+
+  // 2. Native Map Pack conversion from ZeldaMods static.json schema
+  const pack = buildBotwPackFromZeldaMods({
+    staticData: {
+      markers: {
+        Dungeon: [
+          { MessageID: 'Dungeon038', SaveFlag: 'Location_Dungeon038', Translate: { X: -810, Y: 200, Z: 1960 } },
+          { MessageID: 'Dungeon015', SaveFlag: 'Location_Dungeon015', Translate: { X: 1480, Y: 120, Z: 3100 } },
+        ],
+        Tower: [
+          { MessageID: 'Tower07', SaveFlag: 'Location_MapTower07', Translate: { X: -560, Y: 300, Z: 1510 } },
+        ],
+        Place: [
+          { MessageID: 'Rito', Icon: 'Village', Translate: { X: -3618, Y: 531, Z: -1807 } },
+        ],
+        Korok: [
+          { id: 'H23', hash_id: 3077381654, map_name: 'A-1', Translate: { X: -4424, Y: 497, Z: -3215 } },
+          { id: 'P01', hash_id: 2185082907, map_name: 'J-4', Translate: { X: 4239, Y: 409, Z: -998 } },
+        ],
+      },
+    },
+    dungeonMsg: { Dungeon038: 'Oman Au Shrine', Dungeon038_sub: 'Magnesis Trial' },
+    locationMsg: { Tower07: 'Great Plateau Tower', Rito: 'Rito Village' },
+  });
+  assert.equal(pack.markers.length, 6);
+  assert.equal(pack.markers[0].label, 'Oman Au Shrine');
+  assert.equal(pack.markers[0].flag, 'Clear_Dungeon038');
+
+  // 3. Save Collectible matching against synthetic LE game_data.sav buffer
+  const pairs = [
+    [botwCrc32('Clear_Dungeon038'), 1],
+    [botwCrc32('Clear_Dungeon015'), 0],
+    [botwCrc32('Location_MapTower07'), 4],
+    [botwCrc32('MainField_Npc_HiddenKorokGround_3077381654'), 1],
+  ];
+  const savBuf = Buffer.alloc(12 + pairs.length * 8);
+  savBuf.writeUInt32LE(0x4730, 0);
+  savBuf.writeUInt32LE(0xffffffff, 4);
+  pairs.forEach(([h, v], idx) => {
+    savBuf.writeUInt32LE(h >>> 0, 12 + idx * 8);
+    savBuf.writeUInt32LE(v >>> 0, 12 + idx * 8 + 4);
+  });
+
+  const matched = matchBotwSaveCollectibles(savBuf, pack);
+  assert.deepEqual(matched.collectedIds.sort(), ['korok-3077381654', 'shrine-038', 'tower-Tower07'].sort());
+  assert.deepEqual(matched.stats.shrine, { done: 1, total: 2 });
+  assert.deepEqual(matched.stats.tower, { done: 1, total: 1 });
+  assert.deepEqual(matched.stats.korok, { done: 1, total: 2 });
+
+  // 4. Waypoint navigation bearing, relative angle & auto-arrival
+  const navNorth = computeWaypointNavigation(
+    { x: 0, z: 0, headingDeg: 90 },
+    { worldX: 0, worldZ: -100 }
+  );
+  assert.equal(navNorth.distanceM, 100);
+  assert.equal(navNorth.bearingDeg, 0);
+  assert.equal(navNorth.cardinal, 'N');
+  assert.equal(navNorth.relativeDeg, 270);
+  assert.equal(navNorth.arrived, false);
+
+  const navArrived = computeWaypointNavigation(
+    { x: 100, z: 200, headingDeg: 0 },
+    { worldX: 105, worldZ: 206 }
+  );
+  assert.equal(navArrived.arrived, true);
+
+  // 5. Custom / REA native pack save + AI proposal + mapStore waypoint persistence
+  const { proposals } = extractAiActionProposals(
+    '```gc-action\n{"type":"save_native_map_pack","label":"Longshot Map","markers":[{"id":"sk-1","cat":"quest","label":"Skulltula #1","x":10,"z":20}]}\n```'
+  );
+  assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].type, 'save_native_map_pack');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-native-map-'));
+  try {
+    const savedPack = saveCustomNativeMapPack('longshot-1', proposals[0], tmpDir);
+    assert.equal(savedPack.ok, true);
+    const loadedPack = loadCustomNativeMapPack('longshot-1', tmpDir);
+    assert.equal(loadedPack.markers.length, 1);
+    assert.equal(loadedPack.markers[0].label, 'Skulltula #1');
+
+    const cfg = saveGameMapConfig(
+      'longshot-1',
+      {
+        mode: 'native',
+        hideCompleted: false,
+        hiddenCategories: ['korok'],
+        completedMarkerIds: ['shrine-038'],
+        activeWaypoint: {
+          id: 'shrine-015',
+          label: 'Toto Sah Shrine',
+          category: 'shrine',
+          color: '#2FA8FF',
+          worldX: 1480,
+          worldZ: 3100,
+          mapX: 60.87,
+          mapY: 79.1,
+        },
+      },
+      tmpDir
+    );
+    assert.equal(cfg.mode, 'native');
+    assert.equal(cfg.hideCompleted, false);
+    assert.deepEqual(cfg.hiddenCategories, ['korok']);
+    assert.deepEqual(cfg.completedMarkerIds, ['shrine-038']);
+    assert.equal(cfg.activeWaypoint.label, 'Toto Sah Shrine');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

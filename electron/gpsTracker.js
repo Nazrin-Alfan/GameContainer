@@ -257,6 +257,7 @@ function createGpsTracker({
   getActiveSessions,
   getSettings,
   userDataDir = '',
+  readPose = readBotwSavageWindPose,
 } = {}) {
   const stateByGame = new Map();
   let activeGameId = '';
@@ -272,7 +273,7 @@ function createGpsTracker({
 
   const getProjectionForGame = (game) => {
     const cfg = loadGameMapConfig(game?.id || 'global', userDataDir);
-    if (cfg?.mode === 'local' && cfg.calibration) {
+    if ((cfg?.mode === 'local' || cfg?.mode === 'native') && cfg.calibration) {
       return cfg.calibration;
     }
     const tilePreset = resolveTilePresetForGame(game);
@@ -411,7 +412,11 @@ function createGpsTracker({
         if (!activeGameId || !entry.enabled) return;
       }
 
-      const booting = Boolean(activeSess?.startedAt && now - Date.parse(activeSess.startedAt) < 8000);
+      const startedAtMs =
+        typeof activeSess?.startedAt === 'number'
+          ? activeSess.startedAt
+          : Date.parse(activeSess?.startedAt || '');
+      const booting = Boolean(Number.isFinite(startedAtMs) && now - startedAtMs < 8000);
       if (pid > 4 && isBotwGame(game) && !booting) {
         if (!swTablesCache || swTablesCache.gameId !== game.id) {
           const root = game.installDir || (game.path ? path.dirname(game.path) : '');
@@ -423,7 +428,7 @@ function createGpsTracker({
         }
 
         if (swTablesCache.playerInfoAddr > 0) {
-          const pose = await readBotwSavageWindPose(pid, {
+          const pose = await readPose(pid, {
             playerInfoAddr: String(swTablesCache.playerInfoAddr),
             hintX: lastHintCoords?.x ?? null,
             hintY: lastHintCoords?.y ?? null,

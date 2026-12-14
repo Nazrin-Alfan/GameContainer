@@ -8,6 +8,12 @@ import {
   SparklesIcon,
   TrashIcon,
 } from './Icons.jsx';
+import {
+  isLiveWebMapSupported,
+  applyWebMapGpsToWindow,
+  buildWebMapGpsScript,
+  buildWebMapGpsUpdateScript,
+} from '../utils/webMapGpsBridge.js';
 
 const PIN_CATEGORIES = [
   { id: 'quest', label: 'Quest', color: '#D8FF3D' },
@@ -15,6 +21,142 @@ const PIN_CATEGORIES = [
   { id: 'loot', label: 'Loot', color: '#2FA8FF' },
   { id: 'note', label: 'Catatan', color: '#C7A6FF' },
 ];
+
+function projectMarkerPercent(m, bounds, calibration) {
+  if (!m) return null;
+  if (Number.isFinite(Number(m.mapX)) && Number.isFinite(Number(m.mapY))) {
+    return {
+      mapX: Math.max(0, Math.min(100, Number(m.mapX))),
+      mapY: Math.max(0, Math.min(100, Number(m.mapY))),
+    };
+  }
+  const wx = Number(m.x);
+  const wz = Number(m.z);
+  if (!Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+  if (calibration?.p1 && calibration?.p2) {
+    const dxW = calibration.p2.worldX - calibration.p1.worldX;
+    const dzW = calibration.p2.worldZ - calibration.p1.worldZ;
+    if (Math.abs(dxW) >= 1 && Math.abs(dzW) >= 1) {
+      const rx = (wx - calibration.p1.worldX) / dxW;
+      const rz = (wz - calibration.p1.worldZ) / dzW;
+      return {
+        mapX: Math.max(0, Math.min(100, calibration.p1.mapX + rx * (calibration.p2.mapX - calibration.p1.mapX))),
+        mapY: Math.max(0, Math.min(100, calibration.p1.mapY + rz * (calibration.p2.mapY - calibration.p1.mapY))),
+      };
+    }
+  }
+  if (bounds && bounds.maxX !== bounds.minX && bounds.maxZ !== bounds.minZ) {
+    return {
+      mapX: Math.max(0, Math.min(100, ((wx - bounds.minX) / (bounds.maxX - bounds.minX)) * 100)),
+      mapY: Math.max(0, Math.min(100, ((wz - bounds.minZ) / (bounds.maxZ - bounds.minZ)) * 100)),
+    };
+  }
+  return null;
+}
+
+function NativeMarkersCanvas({
+  markers = [],
+  categoryColors = {},
+  activeWaypoint = null,
+  selectedMarkerId = '',
+  gpsPos = null,
+  zoom = 1,
+}) {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+
+    const draw = () => {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const safeZoom = Math.max(0.8, Number(zoom) || 1);
+      const invScale = 1 / Math.pow(Math.max(1, safeZoom), 0.72);
+
+      if (activeWaypoint && gpsPos) {
+        const sx = (gpsPos.mapX / 100) * w;
+        const sy = (gpsPos.mapY / 100) * h;
+        const tx = (activeWaypoint.mapX / 100) * w;
+        const ty = (activeWaypoint.mapY / 100) * h;
+        ctx.save();
+        ctx.strokeStyle = '#D8FF3D';
+        ctx.lineWidth = Math.max(1.2, 2.2 * invScale);
+        ctx.setLineDash([4 * invScale, 3 * invScale]);
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (let i = 0; i < markers.length; i += 1) {
+        const m = markers[i];
+        const cx = (m.mapX / 100) * w;
+        const cy = (m.mapY / 100) * h;
+        const col = categoryColors[m.cat] || '#D8FF3D';
+        const isSelected = m.id === selectedMarkerId || m.id === activeWaypoint?.id;
+        const baseR = m.cat === 'korok' ? 2.4 : m.cat === 'tower' ? 4.2 : 3.4;
+        const r = Math.max(1.4, baseR * invScale);
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = Math.max(0.6, 1.1 * invScale);
+        ctx.strokeStyle = '#071801';
+        ctx.stroke();
+
+        if (isSelected) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r + 3.2 * invScale, 0, Math.PI * 2);
+          ctx.lineWidth = Math.max(1, 1.6 * invScale);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.stroke();
+        }
+      }
+
+      if (activeWaypoint) {
+        const ax = (activeWaypoint.mapX / 100) * w;
+        const ay = (activeWaypoint.mapY / 100) * h;
+        ctx.beginPath();
+        ctx.arc(ax, ay, Math.max(4, 7 * invScale), 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1.2, 1.8 * invScale);
+        ctx.strokeStyle = '#D8FF3D';
+        ctx.stroke();
+      }
+    };
+
+    draw();
+    let ro = null;
+    if (typeof window.ResizeObserver === 'function') {
+      ro = new window.ResizeObserver(draw);
+      ro.observe(canvas);
+    }
+    return () => ro?.disconnect?.();
+  }, [markers, categoryColors, activeWaypoint, selectedMarkerId, gpsPos, zoom]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="absolute inset-0 w-full h-full pointer-events-none z-10"
+    />
+  );
+}
 
 function formatCompassHeading(deg) {
   if (!Number.isFinite(Number(deg))) return '--';
@@ -64,10 +206,13 @@ function HyruleTileGrid({ tilePreset, hdTiles = false }) {
   );
 }
 
-function LiveGpsPointerOverlay({ gps, pins = [], onTogglePin, interactive = true }) {
+function LiveGpsPointerOverlay({ gps, pins = [], zoom = 1, onTogglePin, interactive = true }) {
   const pos = gps?.position || null;
   const trail = Array.isArray(gps?.trail) ? gps.trail : [];
   const heading = Number.isFinite(Number(pos?.headingDeg)) ? Number(pos.headingDeg) : 0;
+  const safeZoom = Math.max(0.8, Number(zoom) || 1);
+  const pointerScale = 1 / Math.pow(Math.max(1, safeZoom), 1.12);
+  const pinScale = 1 / Math.pow(Math.max(1, safeZoom), 0.9);
 
   return (
     <div className="absolute inset-0 pointer-events-none">
@@ -77,11 +222,11 @@ function LiveGpsPointerOverlay({ gps, pins = [], onTogglePin, interactive = true
           <polyline
             fill="none"
             stroke="#2FA8FF"
-            strokeWidth="0.45"
+            strokeWidth={Math.max(0.18, 0.45 / Math.sqrt(Math.max(1, safeZoom)))}
             strokeDasharray="1.1 0.8"
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity="0.85"
+            opacity="0.82"
             points={trail.map((pt) => `${pt.mapX},${pt.mapY}`).join(' ')}
           />
         </svg>
@@ -103,9 +248,10 @@ function LiveGpsPointerOverlay({ gps, pins = [], onTogglePin, interactive = true
               left: `${pin.x}%`,
               top: `${pin.y}%`,
               borderColor: cat.color,
+              transform: `translate(-50%, -50%) scale(${pinScale.toFixed(3)})`,
             }}
             title={`${pin.label} (${pin.done ? 'Selesai' : 'Aktif'})`}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 shadow-md transition ${
+            className={`absolute w-3 h-3 rounded-full border-2 shadow-md transition ${
               interactive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
             } ${pin.done ? 'bg-black/70 opacity-45' : 'bg-[#071801]'}`}
           >
@@ -114,48 +260,37 @@ function LiveGpsPointerOverlay({ gps, pins = [], onTogglePin, interactive = true
         );
       })}
 
-      {/* Live Directional Player GPS Pointer */}
+      {/* Live Directional Player GPS Pointer (enlarged & shrinks gently as map zooms in) */}
       {pos && (
         <div
           style={{
             left: `${pos.mapX}%`,
             top: `${pos.mapY}%`,
-            transition: 'left 180ms linear, top 180ms linear',
+            transform: `translate(-50%, -50%) scale(${pointerScale.toFixed(3)})`,
+            transition: 'left 180ms linear, top 180ms linear, transform 180ms linear',
           }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 z-20"
+          className="absolute z-20"
         >
-          {/* Pulse Ring */}
           <span
-            className={`absolute -inset-2.5 rounded-full animate-ping ${
+            className={`absolute -inset-1.5 rounded-full border-2 opacity-75 ${
               gps?.source === 'live-ram' || gps?.source === 'telemetry'
-                ? 'bg-[#D8FF3D]/35'
-                : 'bg-[#2FA8FF]/30'
+                ? 'border-[#D8FF3D] shadow-[0_0_8px_rgba(216,255,61,0.75)]'
+                : 'border-[#2FA8FF] shadow-[0_0_8px_rgba(47,168,255,0.75)]'
             }`}
           />
-          {/* Rotated Directional Arrow + Vision Cone */}
           <div
             style={{
               transform: `rotate(${heading}deg)`,
               transition: 'transform 160ms linear',
             }}
-            className="relative w-6 h-6 flex items-center justify-center"
+            className="relative w-5 h-5 flex items-center justify-center"
           >
-            {/* Vision Cone */}
-            {Number.isFinite(Number(pos.headingDeg)) && (
-              <svg
-                viewBox="0 0 24 24"
-                className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-6 h-6 opacity-55"
-                aria-hidden="true"
-              >
-                <path d="M12 12 L4 1 Q12 -1 20 1 Z" fill="rgba(216, 255, 61, 0.32)" />
-              </svg>
-            )}
-            <svg viewBox="0 0 24 24" className="w-5 h-5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="w-5 h-5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]" aria-hidden="true">
               <polygon
-                points="12,2 20,20 12,15.5 4,20"
+                points="12,2 20,21 12,16.5 4,21"
                 fill={gps?.source === 'live-ram' || gps?.source === 'telemetry' ? '#D8FF3D' : '#2FA8FF'}
                 stroke="#071801"
-                strokeWidth="2"
+                strokeWidth="2.4"
                 strokeLinejoin="round"
               />
             </svg>
@@ -191,7 +326,7 @@ export function InteractiveMapPanel({
   const [urlError, setUrlError] = useState('');
 
   // Pan/zoom & pin placement
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(minimap ? 2.4 : 1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [placingPinMode, setPlacingPinMode] = useState(false);
@@ -206,19 +341,46 @@ export function InteractiveMapPanel({
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0, moved: false });
   const viewportRef = useRef(null);
   const webviewRef = useRef(null);
+  const mobileIframeRef = useRef(null);
+  const bridgeInstalledRef = useRef(false);
+  const lastWebGpsSigRef = useRef('');
+  const [webviewReady, setWebviewReady] = useState(false);
+  const [mobileIframeReady, setMobileIframeReady] = useState(false);
+  const [mobileReloadKey, setMobileReloadKey] = useState(0);
+  const [mobileCenterHash, setMobileCenterHash] = useState('');
+
+  // Native Map Pack + Save Auto-Hide state
+  const [nativePack, setNativePack] = useState(null);
+  const [saveCollectedIds, setSaveCollectedIds] = useState([]);
+  const [saveStats, setSaveStats] = useState({});
+  const [saveLabel, setSaveLabel] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMarker, setSelectedMarker] = useState(null);
 
   const loadBundle = useCallback(async () => {
     setLoading(true);
     try {
-      const [mapRes, gpsRes] = await Promise.all([
+      const [mapRes, gpsRes, packRes] = await Promise.all([
         window.api?.mapGetBundle?.(keyId),
         window.api?.gpsGetState?.(keyId),
+        window.api?.mapGetNativePack?.(keyId),
       ]);
       if (mapRes?.ok) {
         setBundle(mapRes);
         if (!gpsRes && mapRes.gpsSnapshot) setGps(mapRes.gpsSnapshot);
       }
       if (gpsRes) setGps(gpsRes);
+      if (packRes?.ok && packRes.hasPack && packRes.pack) {
+        setNativePack(packRes.pack);
+        setSaveCollectedIds(Array.isArray(packRes.collectedIds) ? packRes.collectedIds : []);
+        setSaveStats(packRes.stats && typeof packRes.stats === 'object' ? packRes.stats : {});
+        setSaveLabel(packRes.saveLabel || '');
+      } else {
+        setNativePack(null);
+        setSaveCollectedIds([]);
+        setSaveStats({});
+        setSaveLabel('');
+      }
     } finally {
       setLoading(false);
     }
@@ -236,9 +398,17 @@ export function InteractiveMapPanel({
         setGps(snapshot);
       }
     });
+    const unsubCollectibles = window.api?.onMapCollectiblesUpdated?.((payload) => {
+      if (payload && payload.gameId === keyId) {
+        setSaveCollectedIds(Array.isArray(payload.collectedIds) ? payload.collectedIds : []);
+        setSaveStats(payload.stats && typeof payload.stats === 'object' ? payload.stats : {});
+        setSaveLabel(payload.saveLabel || '');
+      }
+    });
     return () => {
       unsubMap?.();
       unsubGps?.();
+      unsubCollectibles?.();
     };
   }, [keyId, loadBundle]);
 
@@ -266,19 +436,91 @@ export function InteractiveMapPanel({
 
   const activeUrl = bundle?.activeUrl || '';
   const hasGpsTileMode = Boolean(tilePreset);
+  const isNativeCapable = Boolean(bundle?.hasNativePack || nativePack || tilePreset || bundle?.localImageDataUrl);
   const mode =
-    config.mode === 'local'
-      ? 'local'
-      : config.mode === 'web'
-        ? hasGpsTileMode && !config.selectedUrl
-          ? 'gps'
-          : 'web'
-        : config.mode === 'gps' && hasGpsTileMode
-          ? 'gps'
-          : hasGpsTileMode
-            ? 'gps'
-            : 'web';
+    config.mode === 'web'
+      ? 'web'
+      : config.mode === 'local' || config.mode === 'native'
+        ? 'native'
+        : isNativeCapable
+          ? 'native'
+          : activeUrl
+            ? 'web'
+            : 'native';
+  const isNativeMode = mode === 'native';
+  const useTileGrid = Boolean(isNativeMode && !bundle?.localImageDataUrl && tilePreset);
   const localPins = Array.isArray(config.localPins) ? config.localPins : [];
+  const hideCompleted = config.hideCompleted !== false;
+  const hiddenCategories = useMemo(
+    () => (Array.isArray(config.hiddenCategories) ? config.hiddenCategories : []),
+    [config.hiddenCategories]
+  );
+  const completedMarkerSet = useMemo(() => {
+    const s = new Set(saveCollectedIds);
+    for (const id of config.completedMarkerIds || []) s.add(id);
+    return s;
+  }, [saveCollectedIds, config.completedMarkerIds]);
+  const saveCollectedSet = useMemo(() => new Set(saveCollectedIds), [saveCollectedIds]);
+  const activeWaypoint = config.activeWaypoint || null;
+
+  const nativeBounds = nativePack?.bounds || tilePreset?.bounds || null;
+  const nativeCategoryColors = useMemo(() => {
+    const map = {};
+    for (const c of nativePack?.categories || []) {
+      map[c.id] = c.color || '#D8FF3D';
+    }
+    return map;
+  }, [nativePack]);
+
+  const projectedMarkers = useMemo(() => {
+    if (!nativePack?.markers?.length) return [];
+    const list = [];
+    for (let i = 0; i < nativePack.markers.length; i += 1) {
+      const m = nativePack.markers[i];
+      const pt = projectMarkerPercent(m, nativeBounds, config.calibration);
+      if (!pt) continue;
+      list.push({ ...m, mapX: pt.mapX, mapY: pt.mapY });
+    }
+    return list;
+  }, [nativePack, nativeBounds, config.calibration]);
+
+  const visibleNativeMarkers = useMemo(() => {
+    if (!projectedMarkers.length) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const hiddenSet = new Set(hiddenCategories);
+    return projectedMarkers.filter((m) => {
+      const isWp = activeWaypoint?.id === m.id;
+      if (!isWp) {
+        if (hiddenSet.has(m.cat)) return false;
+        if (hideCompleted && completedMarkerSet.has(m.id)) return false;
+        if (minimap && m.cat === 'korok' && zoom < 2) return false;
+      }
+      if (q && !m.label.toLowerCase().includes(q) && !String(m.sub || '').toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [projectedMarkers, hiddenCategories, hideCompleted, completedMarkerSet, activeWaypoint?.id, minimap, zoom, searchQuery]);
+
+  useEffect(() => {
+    setMobileCenterHash('');
+    setSelectedMarker(null);
+    setSearchQuery('');
+  }, [activeUrl, keyId]);
+
+  useEffect(() => {
+    setMobileIframeReady(false);
+  }, [activeUrl, mobileReloadKey, mode]);
+
+  const mobileIframeUrl = useMemo(() => {
+    if (!activeUrl) return '';
+    if (isLiveWebMapSupported(activeUrl)) {
+      const hashIdx = activeUrl.indexOf('#');
+      const initialHash = hashIdx >= 0 ? activeUrl.slice(hashIdx) : '';
+      return `/api/mobile/map-proxy/zeldamods/${mobileCenterHash || initialHash}`;
+    }
+    return activeUrl;
+  }, [activeUrl, mobileCenterHash]);
 
   const updateMapConfig = async (partial) => {
     const res = await window.api?.mapSaveConfig?.({ gameId: keyId, partial });
@@ -345,6 +587,7 @@ export function InteractiveMapPanel({
   };
 
   const handleSurfaceClick = async (e) => {
+    if (dragStartRef.current.moved) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const xPct =
@@ -377,25 +620,29 @@ export function InteractiveMapPanel({
 
     if (placingPinMode && !isMobileRemote) {
       setPendingPinCoords({ x: xPct, y: yPct });
+      return;
+    }
+
+    if (isNativeMode && visibleNativeMarkers.length > 0) {
+      let best = null;
+      let bestDist = 18;
+      for (let i = 0; i < visibleNativeMarkers.length; i += 1) {
+        const m = visibleNativeMarkers[i];
+        const dx = ((m.mapX - xPct) / 100) * rect.width;
+        const dy = ((m.mapY - yPct) / 100) * rect.height;
+        const dist = Math.hypot(dx, dy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = m;
+        }
+      }
+      setSelectedMarker(best);
     }
   };
 
   // Compute Auto-Follow offset when autoFollow && gps?.position is present
   const canvasTransform = useMemo(() => {
-    if (minimap) {
-      const mmZoom = 2.4;
-      const mx = gps?.position?.mapX ?? 50;
-      const my = gps?.position?.mapY ?? 50;
-      const tx = (50 - mx) * mmZoom;
-      const ty = (50 - my) * mmZoom;
-      return {
-        transform: `translate(${tx}%, ${ty}%) scale(${mmZoom})`,
-        transformOrigin: 'center center',
-        transition: 'transform 220ms linear',
-      };
-    }
-
-    if (autoFollow && gps?.position && zoom > 1) {
+    if (autoFollow && gps?.position && (minimap || zoom > 1)) {
       const txPct = (50 - gps.position.mapX) * zoom;
       const tyPct = (50 - gps.position.mapY) * zoom;
       return {
@@ -413,13 +660,91 @@ export function InteractiveMapPanel({
 
   const gpsPos = gps?.position || null;
   const gpsLiveActive = gps?.source === 'live-ram' || gps?.source === 'telemetry';
+  const webMapGpsSupported = mode === 'web' && isLiveWebMapSupported(activeUrl);
+
+  useEffect(() => {
+    setWebviewReady(false);
+    bridgeInstalledRef.current = false;
+    lastWebGpsSigRef.current = '';
+    const wv = webviewRef.current;
+    if (!wv || !activeUrl || mode !== 'web' || isMobileRemote) return undefined;
+    const onReady = () => {
+      bridgeInstalledRef.current = false;
+      lastWebGpsSigRef.current = '';
+      setWebviewReady(true);
+    };
+    wv.addEventListener?.('dom-ready', onReady);
+    wv.addEventListener?.('did-finish-load', onReady);
+    try {
+      if (typeof wv.isLoading === 'function' && !wv.isLoading()) setWebviewReady(true);
+    } catch {}
+    return () => {
+      wv.removeEventListener?.('dom-ready', onReady);
+      wv.removeEventListener?.('did-finish-load', onReady);
+    };
+  }, [activeUrl, mode, isMobileRemote, minimap, loading]);
+
+  useEffect(() => {
+    if (!webMapGpsSupported || !webviewReady || !gpsPos) return;
+    const wv = webviewRef.current;
+    if (!wv || typeof wv.executeJavaScript !== 'function') return;
+    const trail = gps?.trail || [];
+    const sig = `${Math.round(gpsPos.x)}:${Math.round(gpsPos.z)}:${Math.round(
+      gpsPos.headingDeg ?? 0
+    )}:${gps?.source || ''}:${autoFollow ? 1 : 0}:${trail.length}`;
+    if (bridgeInstalledRef.current && lastWebGpsSigRef.current === sig) return;
+    lastWebGpsSigRef.current = sig;
+
+    const payload = {
+      x: gpsPos.x,
+      z: gpsPos.z,
+      headingDeg: gpsPos.headingDeg,
+      source: gps?.source,
+      trail,
+      autoFollow,
+    };
+
+    if (bridgeInstalledRef.current) {
+      wv.executeJavaScript(buildWebMapGpsUpdateScript(payload), true)
+        .then((applied) => {
+          if (applied === false) {
+            bridgeInstalledRef.current = true;
+            return wv.executeJavaScript(buildWebMapGpsScript(payload), true);
+          }
+          return undefined;
+        })
+        .catch(() => {});
+      return;
+    }
+
+    bridgeInstalledRef.current = true;
+    wv.executeJavaScript(buildWebMapGpsScript(payload), true).catch(() => {});
+  }, [webMapGpsSupported, webviewReady, gpsPos, gps?.source, gps?.trail, autoFollow]);
+
+  useEffect(() => {
+    if (!isMobileRemote || !webMapGpsSupported || !mobileIframeReady || !gpsPos) return;
+    try {
+      const iframeWin = mobileIframeRef.current?.contentWindow;
+      if (!iframeWin) return;
+      applyWebMapGpsToWindow(iframeWin, {
+        x: gpsPos.x,
+        z: gpsPos.z,
+        headingDeg: gpsPos.headingDeg,
+        source: gps?.source,
+        trail: gps?.trail || [],
+        autoFollow,
+      });
+    } catch {}
+  }, [isMobileRemote, webMapGpsSupported, mobileIframeReady, gpsPos, gps?.source, gps?.trail, autoFollow]);
 
   // Compact Mini-Map HUD view (inside PinnedHudOverlay)
   if (minimap) {
-    const canRenderCanvasGps = Boolean(tilePreset || (mode === 'local' && bundle?.localImageDataUrl));
+    const canRenderCanvasGps = isNativeMode && Boolean(bundle?.localImageDataUrl || tilePreset || nativePack);
+    const webTargetUrl = activeUrl || presets[0]?.url || '';
+    const hasLocalOption = Boolean(bundle?.localImageDataUrl || tilePreset || nativePack);
     return (
       <div className="rounded-[10px] bg-[#041000]/94 border border-[#D8FF3D]/50 overflow-hidden flex flex-col">
-        <div className="px-2.5 py-1.5 border-b border-white/10 bg-[#0D2405]/92 flex items-center justify-between gap-2">
+        <div className="px-2.5 py-1.5 border-b border-white/10 bg-[#0D2405]/92 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -430,39 +755,159 @@ export function InteractiveMapPanel({
               {bundle?.gameName || gameName}
             </span>
           </div>
-          {gpsPos ? (
-            <span className="unr-terminal text-[13px] leading-none text-[#DCEBD2] shrink-0">
-              {Math.round(gpsPos.x)},{Math.round(gpsPos.z)} · {formatCompassHeading(gpsPos.headingDeg)}
-            </span>
-          ) : (
-            bundle?.liveStateSummary && (
-              <span className="text-[9px] text-[#DCEBD2]/75 truncate max-w-[115px]">{bundle.liveStateSummary}</span>
-            )
-          )}
+          <div className="flex items-center gap-1 shrink-0">
+            {gpsPos && (
+              <span className="unr-terminal text-[12px] leading-none text-[#DCEBD2] mr-0.5">
+                {Math.round(gpsPos.x)},{Math.round(gpsPos.z)} · {formatCompassHeading(gpsPos.headingDeg)}
+              </span>
+            )}
+            {hasLocalOption && webTargetUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  mode === 'web'
+                    ? updateMapConfig({ mode: 'native' })
+                    : updateMapConfig({ mode: 'web', selectedUrl: webTargetUrl })
+                }
+                title={mode === 'web' ? 'Ganti ke Peta Native' : 'Ganti ke Peta Web'}
+                className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[9.5px] font-bold text-[#DCEBD2]"
+              >
+                {mode === 'web' ? 'Native' : 'Web'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.api?.gameBarToggle?.({ open: true, initialTab: 'map' })}
+              title="Buka Peta Penuh"
+              className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-bold text-[#D8FF3D]"
+            >
+              ↗
+            </button>
+          </div>
         </div>
 
-        <div className="relative w-full h-[225px] bg-[#041000] overflow-hidden flex items-center justify-center">
+        <div
+          onWheel={(e) => {
+            if (!canRenderCanvasGps) return;
+            const delta = e.deltaY < 0 ? 0.25 : -0.25;
+            setZoom((z) => Math.max(0.8, Math.min(5, Number((z + delta).toFixed(2)))));
+          }}
+          onMouseDown={(e) => {
+            if (!canRenderCanvasGps) return;
+            setAutoFollow(false);
+            setDragging(true);
+            dragStartRef.current = {
+              x: e.clientX,
+              y: e.clientY,
+              panX: pan.x,
+              panY: pan.y,
+              moved: false,
+            };
+          }}
+          onMouseMove={(e) => {
+            if (!dragging) return;
+            const dx = e.clientX - dragStartRef.current.x;
+            const dy = e.clientY - dragStartRef.current.y;
+            if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragStartRef.current.moved = true;
+            setPan({ x: dragStartRef.current.panX + dx, y: dragStartRef.current.panY + dy });
+          }}
+          onMouseUp={() => setDragging(false)}
+          onMouseLeave={() => setDragging(false)}
+          className={`relative w-full h-[225px] bg-[#041000] overflow-hidden flex items-center justify-center ${
+            canRenderCanvasGps ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : ''
+          }`}
+        >
           {canRenderCanvasGps ? (
-            <div style={canvasTransform} className="relative w-[220px] aspect-[6/5]">
-              {tilePreset ? (
-                <HyruleTileGrid tilePreset={tilePreset} />
-              ) : (
-                <img
-                  src={bundle.localImageDataUrl}
-                  alt="Mini Map"
-                  className="w-full h-full object-fill"
+            <>
+              <div style={canvasTransform} className="relative w-[220px] aspect-[6/5]">
+                {useTileGrid ? (
+                  <HyruleTileGrid tilePreset={tilePreset} />
+                ) : bundle?.localImageDataUrl ? (
+                  <img
+                    src={bundle.localImageDataUrl}
+                    alt="Mini Map"
+                    draggable={false}
+                    className="w-full h-full object-fill pointer-events-none"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-[#061402] border border-white/10" />
+                )}
+                <NativeMarkersCanvas
+                  markers={visibleNativeMarkers}
+                  categoryColors={nativeCategoryColors}
+                  activeWaypoint={activeWaypoint}
+                  selectedMarkerId={selectedMarker?.id || ''}
+                  gpsPos={gps?.position || null}
+                  zoom={zoom}
                 />
-              )}
-              <LiveGpsPointerOverlay gps={gps} pins={localPins} interactive={false} />
-            </div>
+                <LiveGpsPointerOverlay
+                  gps={gps}
+                  pins={localPins}
+                  zoom={zoom}
+                  interactive={!isMobileRemote}
+                  onTogglePin={(pin) => {
+                    const nextPins = localPins.map((p) =>
+                      p.id === pin.id ? { ...p, done: !p.done } : p
+                    );
+                    updateMapConfig({ localPins: nextPins });
+                  }}
+                />
+              </div>
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute bottom-1.5 right-1.5 flex items-center gap-1 px-1 py-0.5 rounded-md bg-[#041000]/85 border border-white/15 text-[10px] z-30"
+              >
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.8, Number((z - 0.35).toFixed(2))))}
+                  className="px-1.5 py-0.5 rounded hover:bg-white/15 font-bold"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(5, Number((z + 0.35).toFixed(2))))}
+                  className="px-1.5 py-0.5 rounded hover:bg-white/15 font-bold"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoFollow((v) => !v);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  className={`px-1.5 py-0.5 rounded font-semibold ${
+                    autoFollow ? 'bg-[#D8FF3D] text-[#071801]' : 'bg-white/10 text-[#DCEBD2]'
+                  }`}
+                >
+                  Follow
+                </button>
+              </div>
+            </>
           ) : activeUrl ? (
-            <webview
-              ref={webviewRef}
-              src={activeUrl}
-              partition="persist:gamemaps"
-              allowpopups="false"
-              className="w-full h-full bg-[#041000]"
-            />
+            <>
+              <webview
+                ref={webviewRef}
+                src={activeUrl}
+                partition="persist:gamemaps"
+                allowpopups="false"
+                className="w-full h-full bg-[#041000]"
+              />
+              {webMapGpsSupported && (
+                <button
+                  type="button"
+                  onClick={() => setAutoFollow((v) => !v)}
+                  className={`absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold z-30 ${
+                    autoFollow
+                      ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
+                      : 'bg-[#041000]/85 border-white/15 text-[#DCEBD2]'
+                  }`}
+                >
+                  Follow: {autoFollow ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </>
           ) : (
             <div className="w-full h-full flex items-center justify-center p-3 text-center text-[11px] text-[#DCEBD2]/70">
               Belum ada peta dipilih untuk game ini.
@@ -500,34 +945,23 @@ export function InteractiveMapPanel({
 
           <div className="flex items-center gap-1.5 flex-wrap">
             <div className="inline-flex rounded-lg bg-[#041000]/80 border border-white/12 p-0.5 text-[10.5px]">
-              {hasGpsTileMode && (
-                <button
-                  type="button"
-                  onClick={() => updateMapConfig({ mode: 'gps' })}
-                  className={`px-2 py-0.5 rounded-md font-semibold transition ${
-                    mode === 'gps' ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
-                  }`}
-                >
-                  Live GPS
-                </button>
-              )}
               <button
                 type="button"
-                onClick={() => updateMapConfig({ mode: 'web' })}
+                onClick={() => updateMapConfig({ mode: 'native' })}
+                className={`px-2 py-0.5 rounded-md font-semibold transition ${
+                  isNativeMode ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
+                }`}
+              >
+                Peta Native ({nativePack ? visibleNativeMarkers.length : localPins.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => updateMapConfig({ mode: 'web', selectedUrl: activeUrl || presets[0]?.url || '' })}
                 className={`px-2 py-0.5 rounded-md font-semibold transition ${
                   mode === 'web' ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
                 }`}
               >
-                Web Map
-              </button>
-              <button
-                type="button"
-                onClick={() => updateMapConfig({ mode: 'local' })}
-                className={`px-2 py-0.5 rounded-md font-semibold transition ${
-                  mode === 'local' ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
-                }`}
-              >
-                Peta Lokal ({localPins.length})
+                Peta Web
               </button>
             </div>
 
@@ -558,8 +992,8 @@ export function InteractiveMapPanel({
           </div>
         </div>
 
-        {/* GPS Live Control Strip (in GPS or Local Mode) */}
-        {(mode === 'gps' || mode === 'local') && (
+        {/* GPS Live Control Strip (in Native or supported Web Map Mode) */}
+        {(isNativeMode || webMapGpsSupported) && (
           <div className="flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
@@ -605,7 +1039,7 @@ export function InteractiveMapPanel({
                 </button>
               )}
 
-              {mode === 'gps' && tilePreset && (
+              {useTileGrid && (
                 <button
                   type="button"
                   onClick={() => setHdTiles((v) => !v)}
@@ -630,6 +1064,19 @@ export function InteractiveMapPanel({
           </div>
         )}
 
+        {mode === 'web' && hasGpsTileMode && !webMapGpsSupported && !isMobileRemote && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#D8FF3D]/10 border border-[#D8FF3D]/35 text-[10.5px]">
+            <span className="text-[#DCEBD2]/85">Live GPS otomatis tampil di ZeldaMods Object Map.</span>
+            <button
+              type="button"
+              onClick={() => updateMapConfig({ mode: 'web', selectedUrl: 'https://objmap.zeldamods.org/' })}
+              className="px-2 py-0.5 rounded bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] font-bold shrink-0"
+            >
+              Buka ZeldaMods (Live GPS)
+            </button>
+          </div>
+        )}
+
         {/* Source selector + action row for Web Map */}
         {mode === 'web' && (
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -642,7 +1089,7 @@ export function InteractiveMapPanel({
               >
                 {allSources.map((src) => (
                   <option key={src.url} value={src.url}>
-                    {src.isCustom ? `★ ${src.label}` : src.label}
+                    {src.isCustom ? `★ ${src.label}` : src.openSource ? `[Open-Source] ${src.label}` : src.label}
                   </option>
                 ))}
               </select>
@@ -668,11 +1115,21 @@ export function InteractiveMapPanel({
               </button>
             )}
 
-            {activeUrl && !isMobileRemote && (
+            {activeUrl && (
               <>
                 <button
                   type="button"
-                  onClick={() => webviewRef.current?.reload?.()}
+                  onClick={() => {
+                    if (isMobileRemote) {
+                      setMobileIframeReady(false);
+                      setMobileReloadKey((k) => k + 1);
+                    } else {
+                      setWebviewReady(false);
+                      bridgeInstalledRef.current = false;
+                      lastWebGpsSigRef.current = '';
+                      webviewRef.current?.reload?.();
+                    }
+                  }}
                   title="Muat Ulang Peta"
                   className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[#DCEBD2]"
                 >
@@ -680,7 +1137,13 @@ export function InteractiveMapPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.api?.openExternalUrl?.(activeUrl)}
+                  onClick={() => {
+                    if (isMobileRemote) {
+                      window.open(activeUrl, '_blank', 'noopener,noreferrer');
+                    } else {
+                      window.api?.openExternalUrl?.(activeUrl);
+                    }
+                  }}
                   title="Buka di Browser Eksternal"
                   className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[#DCEBD2]"
                 >
@@ -727,52 +1190,56 @@ export function InteractiveMapPanel({
         </div>
       ) : mode === 'web' ? (
         isMobileRemote ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div className="p-4 rounded-xl bg-[#0D2405]/80 border border-[#D8FF3D]/40 space-y-3">
-              <div className="unr-kicker text-[8px] text-[#D8FF3D]">SECOND-SCREEN MAP DI HP</div>
-              <p className="text-xs text-[#DCEBD2]/85 leading-relaxed">
-                Buka peta interaktif <strong className="text-white">{bundle?.gameName || gameName}</strong> langsung di tab browser HP agar layar PC tetap fullscreen 100% tanpa Alt-Tab.
-              </p>
-              {activeUrl ? (
-                <button
-                  type="button"
-                  onClick={() => window.open(activeUrl, '_blank', 'noopener,noreferrer')}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition"
-                >
-                  <ExternalLinkIcon className="w-4 h-4" />
-                  <span>Buka Peta Fullscreen di Browser HP</span>
-                </button>
-              ) : (
-                <div className="text-xs text-[#DCEBD2]/70">
-                  Belum ada preset peta untuk game ini. Tambahkan URL peta HTTPS di form di atas!
-                </div>
-              )}
-            </div>
-
-            {allSources.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="unr-kicker text-[7.5px] text-[#C7A6FF]">SUMBER PETA TERSEDIA</div>
-                {allSources.map((src) => (
-                  <div
-                    key={src.url}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0D2405]/65 border border-white/10"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">{src.label}</div>
-                      <div className="text-[10px] text-[#DCEBD2]/60 truncate">{src.url}</div>
-                    </div>
+          activeUrl ? (
+            <div className="flex-1 min-h-0 flex flex-col bg-[#041000]">
+              {(!webMapGpsSupported || gpsPos) && (
+                <div className="px-2.5 py-1 border-b border-white/10 bg-[#071801]/90 flex items-center justify-between gap-2 text-[10px] shrink-0">
+                  <span className="text-[#DCEBD2]/75 truncate">
+                    {!webMapGpsSupported
+                      ? 'Jika peta kosong, ketuk ikon ↗ di kanan atas'
+                      : 'GPS live aktif langsung di Peta Interaktif'}
+                  </span>
+                  {webMapGpsSupported && gpsPos && (
                     <button
                       type="button"
-                      onClick={() => window.open(src.url, '_blank', 'noopener,noreferrer')}
-                      className="px-2.5 py-1 rounded-lg bg-[#884CFA]/25 border border-[#884CFA]/55 text-[11px] font-bold text-white shrink-0"
+                      onClick={() => {
+                        const nextHash = `#/map/z5,${Math.round(gpsPos.x)},${Math.round(gpsPos.z)}`;
+                        if (mobileCenterHash === nextHash) {
+                          setMobileIframeReady(false);
+                          setMobileReloadKey((k) => k + 1);
+                        } else {
+                          setMobileCenterHash(nextHash);
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#D8FF3D] text-[#071801] font-bold shrink-0"
                     >
-                      Buka
+                      Ke Posisi Link
                     </button>
-                  </div>
-                ))}
+                  )}
+                </div>
+              )}
+              <div className="flex-1 min-h-0 relative">
+                <iframe
+                  ref={mobileIframeRef}
+                  key={`${activeUrl}-${mobileReloadKey}`}
+                  src={mobileIframeUrl}
+                  title="Peta Interaktif"
+                  onLoad={() => setMobileIframeReady(true)}
+                  className="w-full h-full border-0 bg-[#041000]"
+                  allow="fullscreen"
+                  referrerPolicy="no-referrer"
+                />
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2">
+              <MapIcon className="w-8 h-8 text-[#D8FF3D]/60" />
+              <div className="text-xs font-bold text-white">Belum ada preset peta</div>
+              <p className="text-[11px] text-[#DCEBD2]/70 max-w-xs">
+                Ketuk tombol + URL di atas untuk menambahkan link peta interaktif HTTPS.
+              </p>
+            </div>
+          )
         ) : activeUrl ? (
           <div className="flex-1 min-h-0 relative bg-[#041000]">
             <webview
@@ -821,12 +1288,73 @@ export function InteractiveMapPanel({
           </div>
         )
       ) : (
-        /* Live GPS Tile Mode (Hyrule) OR Offline Local Image + 2-Point Calibration + Unlimited Custom Pins */
+        /* Native Canvas Map (3 Data Lanes + Save Auto-Hide + Waypoint) */
         <div className={`flex-1 min-h-0 flex ${compact ? 'flex-col' : 'flex-col md:flex-row'} overflow-hidden`}>
           <div className="flex-1 min-h-[240px] flex flex-col bg-[#041000] relative overflow-hidden">
+            {nativePack && (
+              <div className="px-3 py-1.5 border-b border-white/10 bg-[#0D2405]/70 flex items-center justify-between gap-2 flex-wrap z-10 text-[10px]">
+                <div className="flex items-center gap-1 flex-wrap">
+                  {(nativePack.categories || []).map((cat) => {
+                    const isHidden = hiddenCategories.includes(cat.id);
+                    const st = saveStats[cat.id];
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          const nextHidden = isHidden
+                            ? hiddenCategories.filter((c) => c !== cat.id)
+                            : [...hiddenCategories, cat.id];
+                          updateMapConfig({ hiddenCategories: nextHidden });
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold transition ${
+                          isHidden
+                            ? 'bg-white/5 border-white/10 text-[#DCEBD2]/40 line-through'
+                            : 'bg-[#041000]/80 border-white/18 text-white'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: cat.color }}
+                          className="w-2 h-2 rounded-full shrink-0"
+                        />
+                        <span>{cat.label}</span>
+                        {st && (
+                          <span className="text-[9.5px] text-[#D8FF3D] font-mono">
+                            {st.done}/{st.total}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari titik..."
+                    className="w-28 px-2 py-0.5 rounded bg-[#041000] border border-white/15 text-[10.5px] text-white placeholder:text-[#DCEBD2]/45"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateMapConfig({ hideCompleted: !hideCompleted })}
+                    title={saveLabel ? `Sinkron save: ${saveLabel}` : 'Sembunyikan item yang sudah diambil'}
+                    className={`px-2 py-0.5 rounded border font-semibold transition ${
+                      hideCompleted
+                        ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                        : 'bg-white/8 border-white/15 text-[#DCEBD2]/75'
+                    }`}
+                  >
+                    {hideCompleted ? 'Auto-Hide Selesai: ON' : 'Auto-Hide: OFF'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="px-3 py-1.5 border-b border-white/10 bg-[#071801]/90 flex items-center justify-between gap-2 flex-wrap z-10">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {mode === 'local' && !isMobileRemote && (
+                {isNativeMode && !isMobileRemote && (
                   <button
                     type="button"
                     onClick={() => window.api?.mapPickLocalImage?.(keyId)}
@@ -836,8 +1364,18 @@ export function InteractiveMapPanel({
                   </button>
                 )}
 
-                {((mode === 'gps' && tilePreset) || (mode === 'local' && bundle?.localImageDataUrl)) &&
-                  !isMobileRemote && (
+                {!nativePack && !tilePreset && onAskAiFindMap && !isMobileRemote && (
+                  <button
+                    type="button"
+                    onClick={() => onAskAiFindMap(bundle?.gameName || gameName, 'native')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[10.5px] font-semibold text-[#E8DCFF]"
+                  >
+                    <SparklesIcon className="w-3 h-3 text-[#D8FF3D]" />
+                    <span>Rakit Peta via AI/REA</span>
+                  </button>
+                )}
+
+                {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack) && !isMobileRemote && (
                     <button
                       type="button"
                       onClick={() => {
@@ -855,7 +1393,7 @@ export function InteractiveMapPanel({
                     </button>
                   )}
 
-                {mode === 'local' && bundle?.localImageDataUrl && !isMobileRemote && (
+                {bundle?.localImageDataUrl && !isMobileRemote && (
                   <button
                     type="button"
                     disabled={!gpsPos}
@@ -887,7 +1425,7 @@ export function InteractiveMapPanel({
                 )}
               </div>
 
-              {((mode === 'gps' && tilePreset) || (mode === 'local' && bundle?.localImageDataUrl)) && (
+              {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack) && (
                 <div className="flex items-center gap-1 text-[10.5px]">
                   <button
                     type="button"
@@ -921,14 +1459,14 @@ export function InteractiveMapPanel({
               )}
             </div>
 
-            {(mode === 'gps' && tilePreset) || (mode === 'local' && bundle?.localImageDataUrl) ? (
+            {bundle?.localImageDataUrl || tilePreset || nativePack ? (
               <div
                 ref={viewportRef}
                 onWheel={(e) => {
                   const delta = e.deltaY < 0 ? 0.2 : -0.2;
                   setZoom((z) => Math.max(0.6, Math.min(5, Number((z + delta).toFixed(2)))));
                 }}
-                onMouseDown={(e) => {
+                onPointerDown={(e) => {
                   if (placingPinMode || calStep > 0) return;
                   setAutoFollow(false);
                   setDragging(true);
@@ -940,16 +1478,16 @@ export function InteractiveMapPanel({
                     moved: false,
                   };
                 }}
-                onMouseMove={(e) => {
+                onPointerMove={(e) => {
                   if (!dragging) return;
                   const dx = e.clientX - dragStartRef.current.x;
                   const dy = e.clientY - dragStartRef.current.y;
                   if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragStartRef.current.moved = true;
                   setPan({ x: dragStartRef.current.panX + dx, y: dragStartRef.current.panY + dy });
                 }}
-                onMouseUp={() => setDragging(false)}
-                onMouseLeave={() => setDragging(false)}
-                className={`flex-1 relative overflow-hidden flex items-center justify-center select-none ${
+                onPointerUp={() => setDragging(false)}
+                onPointerCancel={() => setDragging(false)}
+                className={`flex-1 relative overflow-hidden flex items-center justify-center select-none touch-none ${
                   placingPinMode || calStep > 0
                     ? 'cursor-crosshair'
                     : dragging
@@ -961,25 +1499,37 @@ export function InteractiveMapPanel({
                   style={canvasTransform}
                   onClick={handleSurfaceClick}
                   className={`relative inline-block ${
-                    mode === 'gps' && tilePreset
+                    useTileGrid || (!bundle?.localImageDataUrl && nativePack)
                       ? 'w-[min(88%,560px)] aspect-[6/5]'
                       : 'max-w-full max-h-full'
                   }`}
                 >
-                  {mode === 'gps' && tilePreset ? (
+                  {useTileGrid ? (
                     <HyruleTileGrid tilePreset={tilePreset} hdTiles={hdTiles} />
-                  ) : (
+                  ) : bundle?.localImageDataUrl ? (
                     <img
                       src={bundle.localImageDataUrl}
                       alt="Peta Game Lokal"
                       draggable={false}
                       className="max-w-full max-h-[65vh] object-contain pointer-events-none block"
                     />
+                  ) : (
+                    <div className="w-full h-full rounded-lg bg-[#061402] border border-white/12" />
                   )}
+
+                  <NativeMarkersCanvas
+                    markers={visibleNativeMarkers}
+                    categoryColors={nativeCategoryColors}
+                    activeWaypoint={activeWaypoint}
+                    selectedMarkerId={selectedMarker?.id || ''}
+                    gpsPos={gps?.position || null}
+                    zoom={zoom}
+                  />
 
                   <LiveGpsPointerOverlay
                     gps={gps}
                     pins={localPins}
+                    zoom={zoom}
                     interactive={!isMobileRemote}
                     onTogglePin={(pin) => {
                       const nextPins = localPins.map((p) =>
@@ -989,6 +1539,93 @@ export function InteractiveMapPanel({
                     }}
                   />
                 </div>
+
+                {selectedMarker && !pendingPinCoords && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute bottom-3 left-3 max-w-xs p-2.5 rounded-xl bg-[#071801]/95 border border-[#D8FF3D]/65 shadow-xl space-y-2 z-30"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            style={{ backgroundColor: nativeCategoryColors[selectedMarker.cat] || '#D8FF3D' }}
+                            className="w-2 h-2 rounded-full shrink-0"
+                          />
+                          <span className="text-xs font-bold text-white truncate">{selectedMarker.label}</span>
+                        </div>
+                        {selectedMarker.sub && (
+                          <div className="text-[10px] text-[#DCEBD2]/70 truncate mt-0.5">{selectedMarker.sub}</div>
+                        )}
+                        <div className="text-[10px] font-mono text-[#8FD2FF] mt-0.5">
+                          {Number.isFinite(Number(selectedMarker.x))
+                            ? `X:${Math.round(selectedMarker.x)} Z:${Math.round(selectedMarker.z)}`
+                            : `${selectedMarker.mapX}%, ${selectedMarker.mapY}%`}
+                          {saveCollectedSet.has(selectedMarker.id)
+                            ? ' · Selesai di Save'
+                            : completedMarkerSet.has(selectedMarker.id)
+                              ? ' · Ditandai Selesai'
+                              : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMarker(null)}
+                        className="p-0.5 text-[#DCEBD2]/60 hover:text-white"
+                      >
+                        <CloseIcon className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const isSameWp = activeWaypoint?.id === selectedMarker.id;
+                          updateMapConfig({
+                            activeWaypoint: isSameWp
+                              ? null
+                              : {
+                                  id: selectedMarker.id,
+                                  label: selectedMarker.label,
+                                  category: selectedMarker.cat,
+                                  color: nativeCategoryColors[selectedMarker.cat] || '#D8FF3D',
+                                  worldX: Number.isFinite(Number(selectedMarker.x)) ? selectedMarker.x : null,
+                                  worldZ: Number.isFinite(Number(selectedMarker.z)) ? selectedMarker.z : null,
+                                  mapX: selectedMarker.mapX,
+                                  mapY: selectedMarker.mapY,
+                                },
+                          });
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition ${
+                          activeWaypoint?.id === selectedMarker.id
+                            ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                            : 'bg-[#D8FF3D] text-[#071801]'
+                        }`}
+                      >
+                        {activeWaypoint?.id === selectedMarker.id ? 'Batal Tujuan' : 'Lacak Tujuan (Kompas)'}
+                      </button>
+                      {!saveCollectedSet.has(selectedMarker.id) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const curIds = config.completedMarkerIds || [];
+                            const isManualDone = curIds.includes(selectedMarker.id);
+                            const nextIds = isManualDone
+                              ? curIds.filter((id) => id !== selectedMarker.id)
+                              : [selectedMarker.id, ...curIds].slice(0, 2000);
+                            updateMapConfig({ completedMarkerIds: nextIds });
+                            if (!isManualDone && hideCompleted && activeWaypoint?.id !== selectedMarker.id) {
+                              setSelectedMarker(null);
+                            }
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-semibold text-white"
+                        >
+                          {(config.completedMarkerIds || []).includes(selectedMarker.id) ? 'Batalkan Selesai' : 'Tandai Diambil'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {pendingPinCoords && (
                   <div
@@ -1097,6 +1734,34 @@ export function InteractiveMapPanel({
                           {pin.label}
                         </span>
                       </label>
+                      <button
+                        type="button"
+                        title={activeWaypoint?.id === pin.id ? 'Batal Tujuan Kompas' : 'Lacak Tujuan di Kompas HUD'}
+                        onClick={() =>
+                          updateMapConfig({
+                            activeWaypoint:
+                              activeWaypoint?.id === pin.id
+                                ? null
+                                : {
+                                    id: pin.id,
+                                    label: pin.label,
+                                    category: pin.category || 'pin',
+                                    color: cat.color,
+                                    worldX: null,
+                                    worldZ: null,
+                                    mapX: pin.x,
+                                    mapY: pin.y,
+                                  },
+                          })
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                          activeWaypoint?.id === pin.id
+                            ? 'bg-[#D8FF3D] text-[#071801]'
+                            : 'bg-white/8 text-[#DCEBD2]/75 hover:text-[#D8FF3D]'
+                        }`}
+                      >
+                        Kompas
+                      </button>
                       <button
                         type="button"
                         onClick={() => updateMapConfig({ localPins: localPins.filter((p) => p.id !== pin.id) })}

@@ -1087,6 +1087,21 @@ function extractAiActionProposals(markdownText = '') {
             } catch {
               // Ignore invalid map URL in gc-action
             }
+          } else if (parsed.type === 'save_native_map_pack') {
+            if (Array.isArray(parsed.markers) && parsed.markers.length > 0) {
+              proposals.push({
+                ...parsed,
+                label:
+                  typeof parsed.label === 'string' && parsed.label.trim()
+                    ? parsed.label.trim().slice(0, 100)
+                    : 'Peta Native Ekstraksi AI',
+                localImagePath:
+                  typeof parsed.localImagePath === 'string' ? parsed.localImagePath.trim().slice(0, 500) : '',
+                categories: Array.isArray(parsed.categories) ? parsed.categories.slice(0, 16) : [],
+                markers: parsed.markers.slice(0, 1500),
+                reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 180) : '',
+              });
+            }
           } else {
             proposals.push(parsed);
           }

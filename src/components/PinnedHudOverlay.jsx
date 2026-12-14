@@ -11,6 +11,41 @@ function formatElapsed(startedAt) {
   return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(s)}` : `${pad(mins)}:${pad(s)}`;
 }
 
+function computeHudWaypoint(pos, wp, bounds) {
+  if (!pos || !wp) return null;
+  let dx = null;
+  let dz = null;
+  if (
+    Number.isFinite(Number(pos.x)) &&
+    Number.isFinite(Number(pos.z)) &&
+    Number.isFinite(Number(wp.worldX)) &&
+    Number.isFinite(Number(wp.worldZ))
+  ) {
+    dx = Number(wp.worldX) - Number(pos.x);
+    dz = Number(wp.worldZ) - Number(pos.z);
+  } else if (
+    Number.isFinite(Number(pos.mapX)) &&
+    Number.isFinite(Number(pos.mapY)) &&
+    Number.isFinite(Number(wp.mapX)) &&
+    Number.isFinite(Number(wp.mapY))
+  ) {
+    const b = bounds || { minX: -6000, maxX: 6288, minZ: -5000, maxZ: 5240 };
+    dx = ((Number(wp.mapX) - Number(pos.mapX)) / 100) * (b.maxX - b.minX);
+    dz = ((Number(wp.mapY) - Number(pos.mapY)) / 100) * (b.maxZ - b.minZ);
+  }
+  if (dx === null || dz === null) return null;
+  const distanceM = Math.round(Math.hypot(dx, dz));
+  const bearingDeg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+  const heading = Number(pos.headingDeg);
+  const relativeDeg = Number.isFinite(heading) ? (((bearingDeg - heading) % 360) + 360) % 360 : bearingDeg;
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return {
+    distanceM,
+    relativeDeg: Math.round(relativeDeg),
+    cardinal: dirs[Math.round(bearingDeg / 45) % 8],
+  };
+}
+
 export function PinnedHudOverlay() {
   const [hudState, setHudState] = useState({
     settings: {
@@ -24,6 +59,7 @@ export function PinnedHudOverlay() {
   const [perf, setPerf] = useState(null);
   const [media, setMedia] = useState(null);
   const [notes, setNotes] = useState(null);
+  const [gpsPos, setGpsPos] = useState(null);
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
   );
@@ -37,6 +73,8 @@ export function PinnedHudOverlay() {
         settings: st.settings || {},
         activeGame: st.activeGame || null,
         recordingStatus: st.recordingStatus || {},
+        activeWaypoint: st.activeWaypoint || null,
+        mapBounds: st.mapBounds || null,
       });
     });
     const unsubHud = window.api.onHudStateChanged((payload) => {
@@ -102,8 +140,39 @@ export function PinnedHudOverlay() {
         setNotes(payload.notes);
       }
     });
-    return () => unsubNotes?.();
+    const unsubMap = window.api.onMapConfigUpdated?.((bundle) => {
+      if (!bundle || bundle.gameId !== targetGameId) return;
+      setHudState((prev) => ({
+        ...prev,
+        activeWaypoint: bundle.config?.activeWaypoint || null,
+        mapBounds: bundle.tilePreset?.bounds || prev.mapBounds || null,
+      }));
+    });
+    const unsubGps = window.api.onGpsPositionUpdated?.((snapshot) => {
+      if (!snapshot || snapshot.gameId !== targetGameId) return;
+      setGpsPos(snapshot.position || null);
+    });
+    return () => {
+      unsubNotes?.();
+      unsubMap?.();
+      unsubGps?.();
+    };
   }, [hudState.activeGame?.id]);
+
+  useEffect(() => {
+    if (!hudState.activeWaypoint) {
+      setGpsPos(null);
+      return undefined;
+    }
+    let alive = true;
+    const targetGameId = hudState.activeGame?.id || 'global';
+    window.api.gpsGetState?.(targetGameId).then((snap) => {
+      if (alive && snap?.position) setGpsPos(snap.position);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [hudState.activeWaypoint, hudState.activeGame?.id]);
 
   useEffect(() => {
     if (!pins.notes) return undefined;
@@ -116,8 +185,19 @@ export function PinnedHudOverlay() {
     };
   }, [pins.notes, hudState.activeGame?.id]);
 
+  useEffect(() => {
+    if (!pins.minimap) {
+      window.api?.hudSetInteractive?.(false);
+    }
+    return () => {
+      window.api?.hudSetInteractive?.(false);
+    };
+  }, [pins.minimap]);
+
   const opacity = Math.max(0.3, Math.min(1, (Number(hudState.settings?.gameBarHudOpacity) || 85) / 100));
   const rec = hudState.recordingStatus || {};
+  const activeWaypoint = hudState.activeWaypoint || null;
+  const wpNav = computeHudWaypoint(gpsPos, activeWaypoint, hudState.mapBounds);
 
   return (
     <div
@@ -142,6 +222,49 @@ export function PinnedHudOverlay() {
               MIC MUTED
             </span>
           )}
+        </div>
+      )}
+
+      {activeWaypoint && (
+        <div
+          onMouseEnter={() => window.api?.hudSetInteractive?.(true)}
+          onMouseLeave={() => window.api?.hudSetInteractive?.(false)}
+          className="px-2.5 py-2 rounded-[10px] bg-[#071801]/90 backdrop-blur-md border border-[#D8FF3D]/60 border-l-[3px] border-l-[#D8FF3D] shadow-lg flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-6 h-6 rounded-full bg-[#12340A] border border-[#D8FF3D]/50 flex items-center justify-center shrink-0">
+              <svg
+                viewBox="0 0 24 24"
+                style={{
+                  transform: `rotate(${wpNav ? wpNav.relativeDeg : 0}deg)`,
+                  transition: 'transform 160ms linear',
+                }}
+                className="w-4 h-4"
+                aria-hidden="true"
+              >
+                <polygon points="12,2 19,20 12,16 5,20" fill={activeWaypoint.color || '#D8FF3D'} />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-white truncate">{activeWaypoint.label}</div>
+              <div className="unr-terminal text-[14px] leading-none text-[#D8FF3D] mt-0.5">
+                {wpNav ? `${wpNav.distanceM}m · ${wpNav.cardinal}` : 'Menunggu sinyal GPS...'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            title="Batalkan Tujuan Kompas"
+            onClick={() =>
+              window.api?.mapSaveConfig?.({
+                gameId: hudState.activeGame?.id || 'global',
+                partial: { activeWaypoint: null },
+              })
+            }
+            className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-rose-500/35 text-[11px] font-bold text-[#DCEBD2]"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -192,11 +315,16 @@ export function PinnedHudOverlay() {
       )}
 
       {pins.minimap && (
-        <InteractiveMapPanel
-          minimap
-          gameId={hudState.activeGame?.id || 'global'}
-          gameName={hudState.activeGame?.name || 'Umum'}
-        />
+        <div
+          onMouseEnter={() => window.api?.hudSetInteractive?.(true)}
+          onMouseLeave={() => window.api?.hudSetInteractive?.(false)}
+        >
+          <InteractiveMapPanel
+            minimap
+            gameId={hudState.activeGame?.id || 'global'}
+            gameName={hudState.activeGame?.name || 'Umum'}
+          />
+        </div>
       )}
 
       {toast && (

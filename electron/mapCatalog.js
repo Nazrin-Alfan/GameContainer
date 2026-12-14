@@ -26,51 +26,53 @@ const MAP_PRESETS = [
   {
     match: /\b(?:breath of the wild|botw)\b/i,
     maps: [
-      { id: 'botw-objmap', label: 'ZeldaMods Object Map (Gratis & Lengkap)', url: 'https://objmap.zeldamods.org/', provider: 'ZeldaMods', freeUnlimited: true },
-      { id: 'botw-zd', label: 'ZeldaDungeon Interactive Map', url: 'https://www.zeldadungeon.net/breath-of-the-wild-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'botw-objmap', label: 'ZeldaMods Object Map (Live GPS + Gratis)', url: 'https://objmap.zeldamods.org/', provider: 'ZeldaMods', freeUnlimited: true, openSource: true },
+      { id: 'botw-zd', label: 'ZeldaDungeon Interactive Map', url: 'https://www.zeldadungeon.net/breath-of-the-wild-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\b(?:tears of the kingdom|totk)\b/i,
     maps: [
-      { id: 'totk-objmap', label: 'ZeldaMods TotK Object Map (Gratis & Lengkap)', url: 'https://objmap-totk.zeldamods.org/', provider: 'ZeldaMods', freeUnlimited: true },
-      { id: 'totk-zd', label: 'ZeldaDungeon TotK Map', url: 'https://www.zeldadungeon.net/tears-of-the-kingdom-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'totk-objmap', label: 'ZeldaMods TotK Object Map (Gratis & Lengkap)', url: 'https://objmap-totk.zeldamods.org/', provider: 'ZeldaMods', freeUnlimited: true, openSource: true },
+      { id: 'totk-zd', label: 'ZeldaDungeon TotK Map', url: 'https://www.zeldadungeon.net/tears-of-the-kingdom-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\b(?:ocarina of time|oot|longshot)\b/i,
     maps: [
-      { id: 'oot-zd', label: 'ZeldaDungeon OoT Map', url: 'https://www.zeldadungeon.net/ocarina-of-time-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'oot-zd', label: 'ZeldaDungeon OoT Map', url: 'https://www.zeldadungeon.net/ocarina-of-time-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\bmajora'?s mask\b/i,
     maps: [
-      { id: 'mm-zd', label: 'ZeldaDungeon Majora\'s Mask Map', url: 'https://www.zeldadungeon.net/majoras-mask-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'mm-zd', label: 'ZeldaDungeon Majora\'s Mask Map', url: 'https://www.zeldadungeon.net/majoras-mask-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\btwilght princess|twilight princess\b/i,
     maps: [
-      { id: 'tp-zd', label: 'ZeldaDungeon Twilight Princess Map', url: 'https://www.zeldadungeon.net/twilight-princess-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'tp-zd', label: 'ZeldaDungeon Twilight Princess Map', url: 'https://www.zeldadungeon.net/twilight-princess-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\bwind waker\b/i,
     maps: [
-      { id: 'ww-zd', label: 'ZeldaDungeon Wind Waker Map', url: 'https://www.zeldadungeon.net/the-wind-waker-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true },
+      { id: 'ww-zd', label: 'ZeldaDungeon Wind Waker Map', url: 'https://www.zeldadungeon.net/the-wind-waker-interactive-map/', provider: 'ZeldaDungeon', freeUnlimited: true, openSource: true },
     ],
   },
   {
     match: /\bred dead redemption\s*2|rdr2\b/i,
     maps: [
-      { id: 'rdr2-jeanropke', label: 'RDR2Map Interactive (Gratis)', url: 'https://rdr2map.com/', provider: 'RDR2Map', freeUnlimited: true },
+      { id: 'rdr2-jeanropke-os', label: 'JeanRopke RDO/RDR2 Map (Open-Source)', url: 'https://jeanropke.github.io/RDOMap/', provider: 'JeanRopke', freeUnlimited: true, openSource: true },
+      { id: 'rdr2-jeanropke', label: 'RDR2Map Interactive (Gratis)', url: 'https://rdr2map.com/', provider: 'RDR2Map', freeUnlimited: true, openSource: true },
       { id: 'rdr2-mg', label: 'MapGenie RDR2 World', url: 'https://mapgenie.io/red-dead-redemption-2/maps/world', provider: 'MapGenie', freeUnlimited: false },
     ],
   },
   {
     match: /\bpalworld\b/i,
     maps: [
+      { id: 'pal-thgl', label: 'THGL Palworld Map (Open-Source)', url: 'https://palworld.th.gl/', provider: 'THGL', freeUnlimited: true, openSource: true },
       { id: 'pal-gg', label: 'Palworld.gg Interactive Map (Gratis)', url: 'https://palworld.gg/map', provider: 'Palworld.gg', freeUnlimited: true },
       { id: 'pal-mg', label: 'MapGenie Palpagos Islands', url: 'https://mapgenie.io/palworld/maps/palpagos-islands', provider: 'MapGenie', freeUnlimited: false },
     ],
@@ -117,6 +119,7 @@ const MAP_PRESETS = [
   {
     match: /\bwitcher\s*3\b/i,
     maps: [
+      { id: 'w3-os', label: 'Witcher 3 Interactive Map (Open-Source)', url: 'https://witcher3map.com/', provider: 'Witcher3Map', freeUnlimited: true, openSource: true },
       { id: 'w3-mg', label: 'MapGenie Velen & Novigrad', url: 'https://mapgenie.io/witcher-3/maps/velen-novigrad', provider: 'MapGenie', freeUnlimited: false },
     ],
   },
@@ -147,6 +150,7 @@ const MAP_PRESETS = [
   {
     match: /\bhogwarts legacy\b/i,
     maps: [
+      { id: 'hl-thgl', label: 'THGL Hogwarts Legacy Map (Open-Source)', url: 'https://hogwarts-legacy.th.gl/', provider: 'THGL', freeUnlimited: true, openSource: true },
       { id: 'hl-mg', label: 'MapGenie Hogwarts World', url: 'https://mapgenie.io/hogwarts-legacy/maps/world', provider: 'MapGenie', freeUnlimited: false },
     ],
   },
@@ -280,6 +284,7 @@ const MAP_PRESETS = [
   {
     match: /\bgenshin impact\b/i,
     maps: [
+      { id: 'gi-os', label: 'GenshinMap Teyvat (Open-Source, Tanpa Iklan)', url: 'https://genshinmap.github.io/', provider: 'GenshinMap OS', freeUnlimited: true, openSource: true },
       { id: 'gi-hoyo', label: 'Teyvat Interactive Map (Resmi HoYoLAB)', url: 'https://act.hoyolab.com/ys/app/interactive-map/index.html', provider: 'HoYoLAB', freeUnlimited: true },
     ],
   },
@@ -320,9 +325,9 @@ const BOTW_HYRULE_TILE_PRESET = {
   tileSize: 256,
   bounds: {
     minX: -6000,
-    maxX: 6000,
+    maxX: 6288,
     minZ: -5000,
-    maxZ: 5000,
+    maxZ: 5240,
   },
 };
 

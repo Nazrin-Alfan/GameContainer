@@ -1099,10 +1099,12 @@ export function GameDetailView({
               gameId={game.id}
               gameName={game.name}
               onClose={() => setMapModalOpen(false)}
-              onAskAiFindMap={(name) => {
+              onAskAiFindMap={(name, intent) => {
                 setMapModalOpen(false);
                 onAskAiPrompt?.(
-                  `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
+                  intent === 'native'
+                    ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
+                    : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                 );
               }}
             />

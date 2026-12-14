@@ -2297,9 +2297,11 @@ export function GameBarOverlay() {
                   gameName={state.activeGame?.name || 'Umum'}
                   pinnedMiniMap={Boolean(pinned.minimap)}
                   onTogglePinMiniMap={() => togglePin('minimap')}
-                  onAskAiFindMap={(name) => {
+                  onAskAiFindMap={(name, intent) => {
                     setAiPrompt(
-                      `Carikan URL peta interaktif web terbaik yang gratis untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan.`
+                      intent === 'native'
+                        ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
+                        : `Carikan URL peta interaktif web terbaik yang gratis untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan.`
                     );
                     setActiveTab('ai');
                   }}

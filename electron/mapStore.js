@@ -3,7 +3,7 @@ const path = require('node:path');
 const { isSafeMapUrl } = require('./mapCatalog');
 
 const VALID_PIN_CATEGORIES = new Set(['quest', 'boss', 'loot', 'note']);
-const VALID_MAP_MODES = new Set(['gps', 'web', 'local']);
+const VALID_MAP_MODES = new Set(['gps', 'web', 'local', 'native']);
 
 function sanitizeCalibrationPoint(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -90,6 +90,27 @@ function sanitizeLocalPin(pin, idx = 0) {
   };
 }
 
+function sanitizeWaypoint(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 120) : '';
+  if (!label) return null;
+  const wx = Number(raw.worldX);
+  const wz = Number(raw.worldZ);
+  const color = /^#[0-9a-fA-F]{3,8}$/.test(String(raw.color || '').trim())
+    ? String(raw.color).trim()
+    : '#D8FF3D';
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `wp-${Date.now()}`,
+    label,
+    category: typeof raw.category === 'string' ? raw.category.trim().slice(0, 32) : 'waypoint',
+    color,
+    worldX: Number.isFinite(wx) ? Math.round(wx * 10) / 10 : null,
+    worldZ: Number.isFinite(wz) ? Math.round(wz * 10) / 10 : null,
+    mapX: clampCoord(raw.mapX),
+    mapY: clampCoord(raw.mapY),
+  };
+}
+
 function sanitizeGameMapConfig(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const selectedUrl = isSafeMapUrl(src.selectedUrl);
@@ -109,9 +130,29 @@ function sanitizeGameMapConfig(raw = {}) {
     typeof src.localImagePath === 'string' && src.localImagePath.trim()
       ? src.localImagePath.trim().slice(0, 500)
       : '';
-  const mode = VALID_MAP_MODES.has(src.mode) ? src.mode : 'web';
+  const mode = VALID_MAP_MODES.has(src.mode) ? src.mode : '';
   const gpsEnabled = typeof src.gpsEnabled === 'boolean' ? src.gpsEnabled : false;
+  const hideCompleted = typeof src.hideCompleted === 'boolean' ? src.hideCompleted : true;
+  const hiddenCategories = Array.isArray(src.hiddenCategories)
+    ? Array.from(
+        new Set(
+          src.hiddenCategories
+            .map((c) => (typeof c === 'string' ? c.trim().toLowerCase().slice(0, 32) : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 16)
+    : [];
+  const completedMarkerIds = Array.isArray(src.completedMarkerIds)
+    ? Array.from(
+        new Set(
+          src.completedMarkerIds
+            .map((id) => (typeof id === 'string' ? id.trim().slice(0, 80) : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 2000)
+    : [];
   const calibration = sanitizeCalibration(src.calibration);
+  const activeWaypoint = sanitizeWaypoint(src.activeWaypoint);
 
   const localPins = Array.isArray(src.localPins)
     ? src.localPins
@@ -128,7 +169,11 @@ function sanitizeGameMapConfig(raw = {}) {
     customUrls,
     mode,
     gpsEnabled,
+    hideCompleted,
+    hiddenCategories,
+    completedMarkerIds,
     calibration,
+    activeWaypoint,
     localImagePath,
     localPins,
     updatedAt,

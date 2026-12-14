@@ -265,6 +265,82 @@ function serveMediaFileWithRange(req, res, filePath) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+const ZELDAMODS_UPSTREAM_ORIGIN = 'https://objmap.zeldamods.org';
+const ZELDAMODS_PROXY_PREFIX = '/api/mobile/map-proxy/zeldamods';
+
+async function proxyZeldaModsRequest(req, res, pathname, search = '') {
+  const relRaw = pathname.slice(ZELDAMODS_PROXY_PREFIX.length) || '/';
+  const relPath = relRaw.startsWith('/') ? relRaw : `/${relRaw}`;
+  let upstreamUrl;
+  try {
+    upstreamUrl = new URL(`${relPath}${search || ''}`, ZELDAMODS_UPSTREAM_ORIGIN);
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'Path proxy peta tidak valid.' });
+  }
+  if (upstreamUrl.origin !== ZELDAMODS_UPSTREAM_ORIGIN) {
+    return sendJson(res, 403, { ok: false, error: 'Origin peta tidak diizinkan.' });
+  }
+
+  let upstreamRes;
+  try {
+    upstreamRes = await fetch(upstreamUrl.href, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    return sendJson(res, 502, {
+      ok: false,
+      error: `Gagal memuat peta dari ZeldaMods: ${err?.message || 'network error'}`,
+    });
+  }
+
+  const contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+  const isHtml = contentType.includes('text/html');
+  const cacheControl = isHtml ? 'no-cache' : 'public, max-age=86400';
+
+  if (req.method === 'HEAD') {
+    res.writeHead(upstreamRes.status, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+    });
+    res.end();
+    return;
+  }
+
+  let bodyBuf = Buffer.from(await upstreamRes.arrayBuffer());
+  if (isHtml) {
+    const html = bodyBuf
+      .toString('utf8')
+      .replaceAll('src="/assets/', `src="${ZELDAMODS_PROXY_PREFIX}/assets/`)
+      .replaceAll('href="/assets/', `href="${ZELDAMODS_PROXY_PREFIX}/assets/`)
+      .replace(/<script[^>]*cloudflareinsights\.com[^>]*><\/script>/gi, '');
+    bodyBuf = Buffer.from(html, 'utf8');
+  } else if (contentType.includes('javascript') && relPath.startsWith('/assets/')) {
+    const js = bodyBuf
+      .toString('utf8')
+      .replaceAll(`${ZELDAMODS_UPSTREAM_ORIGIN}/game_files`, `${ZELDAMODS_PROXY_PREFIX}/game_files`)
+      .replaceAll('"/icons/', `"${ZELDAMODS_PROXY_PREFIX}/icons/`)
+      .replaceAll("'/icons/", `'${ZELDAMODS_PROXY_PREFIX}/icons/`)
+      .replaceAll('`/icons/', `\`${ZELDAMODS_PROXY_PREFIX}/icons/`)
+      .replaceAll('"/rupee.svg"', `"${ZELDAMODS_PROXY_PREFIX}/rupee.svg"`)
+      .replaceAll("'/rupee.svg'", `'${ZELDAMODS_PROXY_PREFIX}/rupee.svg'`)
+      .replaceAll('`/rupee.svg`', `\`${ZELDAMODS_PROXY_PREFIX}/rupee.svg\``);
+    bodyBuf = Buffer.from(js, 'utf8');
+  } else if (contentType.includes('text/css') && relPath.startsWith('/assets/')) {
+    const css = bodyBuf
+      .toString('utf8')
+      .replaceAll('url(/assets/', `url(${ZELDAMODS_PROXY_PREFIX}/assets/`)
+      .replaceAll('url("/assets/', `url("${ZELDAMODS_PROXY_PREFIX}/assets/`);
+    bodyBuf = Buffer.from(css, 'utf8');
+  }
+
+  res.writeHead(upstreamRes.status, {
+    'Content-Type': contentType,
+    'Cache-Control': cacheControl,
+  });
+  res.end(bodyBuf);
+}
+
 function createMobileBridge(deps = {}) {
   const {
     distDir = '',
@@ -654,6 +730,15 @@ function createMobileBridge(deps = {}) {
         return;
       }
       return serveMediaFileWithRange(req, res, safePath);
+    }
+
+    if (
+      (method === 'GET' || method === 'HEAD') &&
+      (pathname === ZELDAMODS_PROXY_PREFIX || pathname.startsWith(`${ZELDAMODS_PROXY_PREFIX}/`))
+    ) {
+      const auth = authenticateRequest(req);
+      if (!auth) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      return proxyZeldaModsRequest(req, res, pathname, reqUrl.search || '');
     }
 
     if (method === 'GET' && pathname === '/manifest.webmanifest') {
