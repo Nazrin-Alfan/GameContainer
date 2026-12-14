@@ -115,10 +115,9 @@ export function LaunchOverlay({ game, onSkip }) {
             </div>
 
             <motion.div
-              layoutId={`poster-${game.id}`}
-              initial={{ scale: 0.86, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.35 }}
+              initial={{ y: -22, scale: 0.92, opacity: 0 }}
+              animate={{ y: 0, scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
               className="w-28 aspect-[2/3] rounded-[10px] overflow-hidden border-2 border-[#D8FF3D] mb-4 shadow-[4px_4px_0_#D8FF3D,0_18px_42px_rgba(216,255,61,0.28)] bg-[#0D2405]"
             >
               <GameCover game={game} variant="cover" />
