@@ -15,7 +15,10 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
     layoutId,
     isRunning = false,
     isFocused = false,
+    isDwelling = false,
+    isStageLocked = false,
     onHover,
+    onHoverLeave,
     onClick,
     onQuickPlay,
     onContextMenu,
@@ -80,6 +83,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
     el.style.setProperty('--ry', '0deg');
     el.style.setProperty('--mx', '50%');
     el.style.setProperty('--my', '50%');
+    onHoverLeave?.();
   };
 
   return (
@@ -159,6 +163,24 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
           </span>
         )}
       </div>
+
+      {/* Intentional 420ms Hover-Dwell Micro Reticle & Stage Lock */}
+      {isDwelling && (
+        <div className="absolute top-9 left-2 z-20 pointer-events-none inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#041000]/92 border border-[#D8FF3D]/70 unr-kicker text-[5.5px] text-[#D8FF3D]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-ping" />
+          PREVIEW...
+        </div>
+      )}
+      {isStageLocked && !isDwelling && (
+        <div className="absolute top-9 left-2 z-20 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#041000]/90 border border-[#D8FF3D]/60 unr-kicker text-[5.5px] text-[#D8FF3D]">
+          STAGE LOCKED
+        </div>
+      )}
+      {isDwelling && (
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-[#D8FF3D]/20 z-30 pointer-events-none overflow-hidden">
+          <div className="w-full h-full bg-[#D8FF3D] shadow-[0_0_10px_#D8FF3D] origin-left animate-[dwellFill_420ms_linear_forwards]" />
+        </div>
+      )}
 
       {/* Bottom Scrim Info + Quick Play */}
       <div

@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UNRENDERED // GameContainer v2.5 — Before &amp; After Blueprint Prototype</title>
+  <link rel="stylesheet" href="./tokens-v25.css" />
+  <link rel="stylesheet" href="./styles-v25.css" />
+</head>
+<body>
+  <div class="desktop-viewport">
+    <div class="app-frame">
+      <span class="frame-corner frame-corner--tl"></span>
+      <span class="frame-corner frame-corner--tr"></span>
+      <span class="frame-corner frame-corner--bl"></span>
+      <span class="frame-corner frame-corner--br"></span>
+
+      <!-- =================================================================
+           1A. BEFORE — DESKTOP LIBRARY (Current React App.jsx Friction)
+           ================================================================= -->
+      <section id="view-before-library" class="view-screen">
+        <header class="top-header top-header--floating">
+          <div class="header-left">
+            <div class="brand-lockup">
+              <img src="../assets/logo/logo-unrendered.png" alt="UNRENDERED" class="brand-logo" />
+              <div class="brand-text-group">
+                <span class="brand-name">UNRENDERED</span>
+                <span class="brand-sub">LAUNCHER</span>
+              </div>
+            </div>
+            <nav class="nav-segmented">
+              <button class="nav-chip is-active">Semua <span class="nav-count">28</span></button>
+              <button class="nav-chip">Terakhir <span class="nav-count">5</span></button>
+              <button class="nav-chip">Favorit <span class="nav-count">4</span></button>
+              <button class="nav-chip">Download</button>
+            </nav>
+          </div>
+          <div class="header-right">
+            <button class="search-chip"><span>Cari game...</span><span class="kbd-tag">CTRL+K</span></button>
+            <div class="telemetry-pill"><span class="pulse-dot"></span><span>CPU <span class="telemetry-val">18%</span> · RAM <span class="telemetry-val">11.4GB</span></span></div>
+            <span class="header-clock">00:05</span>
+            <button class="hdr-btn">+ Tambah</button>
+            <button class="hdr-btn hdr-btn--ai">AI</button>
+            <button class="hdr-btn">Console</button>
+            <button class="hdr-btn hdr-btn--icon" title="Ambiguous: opens Control Center, not Settings">
+              <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            </button>
+            <div class="win-controls">
+              <button class="win-btn">─</button><button class="win-btn">□</button><button class="win-btn">×</button>
+            </div>
+          </div>
+        </header>
+
+        <main class="library-main">
+          <section class="hero-stage" style="height:316px;padding-bottom:32px;">
+            <img src="../assets/games/metaphor-hero.jpg" alt="Metaphor" class="hero-bg-img" />
+            <div class="hero-scrim-left"></div>
+            <div class="hero-scrim-bottom"></div>
+            <div class="hero-top-right">
+              <div class="trailer-pill"><span class="pulse-dot"></span><span>LIVE TRAILER · 1080P</span></div>
+              <img src="../assets/logo/logo-sub-head.png" alt="" class="sublogo-watermark" />
+            </div>
+            <div class="hero-foreground">
+              <div class="hero-chips">
+                <span class="chip-a1 chip-a1--purple">LOKAL</span>
+                <span class="chip-a1 chip-a1--amber">4.6 ★</span>
+                <span class="chip-a1">OFFLINE SAFE</span>
+                <span class="hero-genres">ACTION · ADVENTURE · RPG</span>
+              </div>
+              <h1 class="hero-title" style="font-size:44px;">METAPHOR: REFANTAZIO</h1>
+              <div class="hero-accent-bar"></div>
+              <div class="hero-editorial-rail">
+                <span class="hero-meta-kicker">// PLAYTIME 14J 20M · TERAKHIR HARI INI</span>
+                <p class="hero-desc">Masuki turnamen takhta Kerajaan Euchronia dalam RPG fantasi epik besutan kreator Persona.</p>
+              </div>
+              <div class="hero-actions">
+                <button class="btn-primary-lime">▶ Mainkan</button>
+                <button class="btn-secondary-dark">Detail &amp; Galeri</button>
+                <button class="btn-purple-ai">✦ AI Companion</button>
+                <button class="btn-square-icon">★</button>
+                <button class="btn-square-icon">✎</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="library-content" style="gap:8px;padding-top:8px;">
+            <div class="section-label">
+              <span>// 01 SOROTAN &amp; LANJUTKAN</span>
+              <span class="section-label__dim">6 Teratas (Duplikat dengan grid di bawah)</span>
+            </div>
+
+            <div class="poster-grid-6" style="gap:10px;">
+              <article class="poster-card poster-card--short is-focused"><div class="poster-card__top"><span class="poster-chip chip-a1--purple">LOKAL</span><span class="poster-star">4.6 ★</span></div><img src="../assets/games/metaphor-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Metaphor: ReFantazio</h3><div class="poster-meta"><span>14j 20m</span><span>RPG</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--lime">PLAYING</span></div><img src="../assets/games/p3r-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Persona 3 Reload</h3><div class="poster-meta"><span>52m</span><span>ACTIVE</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--blue">STEAM</span></div><img src="../assets/games/mhw-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Monster Hunter Wilds</h3><div class="poster-meta"><span>0m</span><span>STEAM</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--white">EPIC</span></div><img src="../assets/games/rdr2-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Red Dead Redemption 2</h3><div class="poster-meta"><span>0m</span><span>EPIC</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--purple">LOKAL</span></div><img src="../assets/games/witcher3-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">The Witcher 3</h3><div class="poster-meta"><span>0m</span><span>RPG</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--amber">RECOMP</span></div><img src="../assets/games/botw-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Zelda: Breath of the Wild</h3><div class="poster-meta"><span>16m</span><span>60FPS</span></div></div></article>
+            </div>
+
+            <!-- 2-Row Chip Soup Overflow -->
+            <div class="chip-soup-wrap">
+              <span class="unr-kicker" style="font-size:7px;color:var(--unr-lime);">// 02 KOLEKSI</span>
+              <div class="filter-cluster">
+                <button class="filter-chip is-active">Semua 28</button>
+                <button class="filter-chip"><span class="dot-src dot-src--blue"></span>Steam 3</button>
+                <button class="filter-chip"><span class="dot-src dot-src--white"></span>Epic 1</button>
+                <button class="filter-chip"><span class="dot-src dot-src--purple"></span>Lokal 16</button>
+                <button class="filter-chip"><span class="dot-src dot-src--amber"></span>Recomp 4</button>
+                <button class="filter-chip"><span class="dot-src dot-src--red"></span>Riot 1</button>
+                <button class="filter-chip"><span class="dot-src dot-src--amber"></span>Rockstar 1</button>
+                <button class="filter-chip"><span class="dot-src dot-src--purple"></span>GOG 1</button>
+                <button class="filter-chip">Emulator 1</button>
+              </div>
+              <button class="filter-chip filter-chip--pill">Belum Dimainkan 18</button>
+              <button class="filter-chip filter-chip--pill">Sesi Panjang 5</button>
+              <button class="filter-chip filter-chip--pill">Favorit 4</button>
+              <button class="filter-chip filter-chip--tag">#JRPG</button>
+              <button class="filter-chip filter-chip--tag">#OpenWorld</button>
+              <button class="filter-chip filter-chip--tag">#Action</button>
+              <button class="filter-chip filter-chip--tag">#TurnBased</button>
+              <button class="filter-chip filter-chip--pill">↻ Metadata</button>
+              <select class="native-select-ugly"><option>Terakhir Dimainkan ▾</option></select>
+              <div class="toggle-group"><button class="toggle-seg is-active">2:3</button><button class="toggle-seg">16:9</button></div>
+              <div class="toggle-group"><button class="toggle-seg">S</button><button class="toggle-seg is-active">M</button><button class="toggle-seg">L</button></div>
+            </div>
+
+            <!-- Duplicated Grid Row Below -->
+            <div class="poster-grid-6" style="gap:10px;opacity:0.92;">
+              <article class="poster-card"><img src="../assets/games/metaphor-cover.jpg" alt="" /></article>
+              <article class="poster-card"><img src="../assets/games/p3r-cover.jpg" alt="" /></article>
+              <article class="poster-card"><img src="../assets/games/mhw-cover.jpg" alt="" /></article>
+              <article class="poster-card"><img src="../assets/games/rdr2-cover.jpg" alt="" /></article>
+              <article class="poster-card"><img src="../assets/games/witcher3-cover.jpg" alt="" /></article>
+              <article class="poster-card"><img src="../assets/games/botw-cover.jpg" alt="" /></article>
+            </div>
+          </section>
+
+          <!-- Missing bottom HUD: Floating orphan pills instead -->
+          <div class="orphan-pill-left"><span class="pulse-dot"></span><span class="unr-kicker" style="font-size:6.5px;color:var(--unr-lime);">PLAYING:</span><span>Persona 3 Reload</span></div>
+          <div class="orphan-pill-right"><span>↓</span><div><strong>Metaphor HD Pack</strong><div style="font-size:10px;color:var(--text-muted);">64% • Klik antrean</div></div></div>
+        </main>
+      </section>
+
+      <!-- =================================================================
+           1B. AFTER — DESKTOP LIBRARY (UNRENDERED v2.5 Blueprint)
+           ================================================================= -->
+      <section id="view-after-library" class="view-screen">
+        <header class="top-header top-header--floating">
+          <div class="header-left">
+            <div class="brand-lockup">
+              <img src="../assets/logo/logo-unrendered.png" alt="UNRENDERED" class="brand-logo" />
+              <div class="brand-text-group">
+                <span class="brand-name">UNRENDERED</span>
+                <span class="brand-sub">GAMECONTAINER</span>
+              </div>
+            </div>
+            <nav class="nav-segmented">
+              <button class="nav-chip is-active">Semua <span class="nav-count">28</span></button>
+              <button class="nav-chip">Terakhir <span class="nav-count">5</span></button>
+              <button class="nav-chip">Favorit <span class="nav-count">4</span></button>
+              <button class="nav-chip">Download</button>
+            </nav>
+          </div>
+          <div class="header-right">
+            <button class="search-chip"><span>Cari game...</span><span class="kbd-tag">CTRL+K</span></button>
+            <div class="telemetry-pill"><span class="pulse-dot"></span><span>CPU <span class="telemetry-val">18%</span> · RAM <span class="telemetry-val">11.4GB</span></span></div>
+            <span class="header-clock">00:05</span>
+            <button class="hdr-btn">+ Tambah</button>
+            <button class="hdr-btn hdr-btn--ai"><img src="../assets/logo/logo-sub-head.png" alt="" style="width:12px;height:14px;object-fit:contain;" /> AI</button>
+            <button class="hdr-btn">Console</button>
+            <!-- Clean Separation: Control Center vs Settings -->
+            <button class="hdr-btn hdr-btn--icon" title="Control Center & Tema (Sliders)" style="border-color:rgba(216,255,61,0.4);">
+              <svg class="svg-icon" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </button>
+            <button class="hdr-btn hdr-btn--icon" title="Pengaturan Aplikasi (Gear)">
+              <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            </button>
+            <div class="win-controls"><button class="win-btn">─</button><button class="win-btn">□</button><button class="win-btn">×</button></div>
+          </div>
+        </header>
+
+        <main class="library-main">
+          <!-- Living Hero Stage with Bayer Ordered-Dither & Graded Cover Aura + Ripple -->
+          <section class="hero-stage hero-stage--after">
+            <img src="../assets/games/metaphor-hero.jpg" alt="Metaphor" class="hero-bg-img" />
+            <div class="hero-graded-aura"></div>
+            <div class="unr-bayer-dither" style="position:absolute;inset:0;pointer-events:none;"></div>
+            <div class="hero-pulse-ring"></div>
+            <div class="hero-scrim-left"></div>
+            <div class="hero-scrim-bottom"></div>
+
+            <div class="hero-top-right">
+              <div class="trailer-pill"><span class="pulse-dot"></span><span>LIVE TRAILER · 1080P · DITHER SHADER</span></div>
+              <img src="../assets/logo/logo-sub-head.png" alt="" class="sublogo-watermark" />
+            </div>
+
+            <div class="hero-foreground">
+              <div class="hero-chips">
+                <span class="chip-a1 chip-a1--purple">LOKAL</span>
+                <span class="chip-a1 chip-a1--amber">4.6 ★</span>
+                <span class="chip-a1">OFFLINE SAFE</span>
+                <span class="hero-genres">ACTION · ADVENTURE · RPG</span>
+              </div>
+              <h1 class="hero-title">METAPHOR: REFANTAZIO</h1>
+              <div class="hero-accent-bar"></div>
+              <div class="hero-editorial-rail">
+                <span class="hero-meta-kicker">// PLAYTIME 14J 20M · TERAKHIR HARI INI · DWELL LOCKED (420MS)</span>
+                <p class="hero-desc">Masuki turnamen takhta Kerajaan Euchronia dalam RPG fantasi epik besutan kreator Persona, lengkap dengan optimasi frame pacing &amp; panduan anti-spoiler.</p>
+              </div>
+              <div class="hero-actions">
+                <button class="btn-primary-lime">▶ Mainkan</button>
+                <button class="btn-secondary-dark">Detail &amp; Galeri</button>
+                <button class="btn-purple-ai">✦ AI Companion</button>
+                <button class="btn-square-icon btn-square-icon--amber" title="Favorit">★</button>
+                <button class="btn-square-icon" title="Edit">✎</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="library-content" style="gap:11px;padding-top:11px;">
+            <!-- // 01 LANJUTKAN SESI (Zero Duplication Landscape Active Deck) -->
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="section-label">
+                <span>// 01 LANJUTKAN SESI</span>
+                <span class="section-label__dim">3 Game Aktif / Ber-Progres (Terpisah dari Grid Katalog)</span>
+              </div>
+              <span class="unr-kicker" style="font-size:6.5px;color:var(--text-muted);">HOVER-DWELL: 420MS ANTI-THRASH</span>
+            </div>
+
+            <div class="continue-deck">
+              <div class="session-card is-playing">
+                <img src="../assets/games/p3r-hero.jpg" alt="P3R" class="session-thumb" />
+                <div class="session-info">
+                  <div class="session-top">
+                    <span class="poster-chip poster-chip--lime">PLAYING</span>
+                    <span class="session-title">Persona 3 Reload</span>
+                  </div>
+                  <div class="session-sub">Tartarus Fl. 42 · Sesi 52m · UE4 DX12</div>
+                  <div class="session-bar"><span style="width:74%;"></span></div>
+                </div>
+                <button class="session-play-btn session-play-btn--active">● Aktif</button>
+              </div>
+
+              <div class="session-card">
+                <img src="../assets/games/metaphor-hero.jpg" alt="Metaphor" class="session-thumb" />
+                <div class="session-info">
+                  <div class="session-top">
+                    <span class="poster-chip poster-chip--purple">LOKAL</span>
+                    <span class="session-title">Metaphor: ReFantazio</span>
+                  </div>
+                  <div class="session-sub">14j 20m · Terakhir Hari Ini · Brilehaven</div>
+                  <div class="session-bar"><span style="width:52%;"></span></div>
+                </div>
+                <button class="session-play-btn">▶ Lanjut</button>
+              </div>
+
+              <div class="session-card">
+                <img src="../assets/games/botw-hero.jpg" alt="BOTW" class="session-thumb" />
+                <div class="session-info">
+                  <div class="session-top">
+                    <span class="poster-chip poster-chip--amber">RECOMP</span>
+                    <span class="session-title">Zelda: Breath of the Wild</span>
+                  </div>
+                  <div class="session-sub">16m · 60FPS Patch · Great Plateau</div>
+                  <div class="session-bar"><span style="width:22%;"></span></div>
+                </div>
+                <button class="session-play-btn">▶ Lanjut</button>
+              </div>
+            </div>
+
+            <!-- // 02 KOLEKSI PUSTAKA — 1-Line Command Bar + Open Tactical Popover -->
+            <div class="command-bar-1line">
+              <div class="command-bar-left">
+                <span class="unr-kicker"> // 02 KOLEKSI PUSTAKA</span>
+                <div class="filter-cluster">
+                  <button class="filter-chip is-active">Semua 28</button>
+                  <button class="filter-chip"><span class="dot-src dot-src--blue"></span>Steam 3</button>
+                  <button class="filter-chip"><span class="dot-src dot-src--white"></span>Epic 1</button>
+                  <button class="filter-chip"><span class="dot-src dot-src--purple"></span>Lokal 16</button>
+                  <button class="filter-chip">+4 Store</button>
+                </div>
+                <span class="active-filter-pill">#RPG ×</span>
+              </div>
+
+              <div class="command-bar-right">
+                <button class="hdr-btn">↻ Metadata</button>
+                <button class="popover-btn">🎛 Filter, Sort &amp; Grid ▾</button>
+
+                <!-- Tactical Popover Showcase -->
+                <div class="tactical-popover">
+                  <div>
+                    <div class="pop-sec-title">// URUTKAN PUSTAKA</div>
+                    <div class="pop-row">
+                      <span class="pop-pill is-active">Nama A–Z</span>
+                      <span class="pop-pill">Terakhir</span>
+                      <span class="pop-pill">Playtime</span>
+                      <span class="pop-pill">Rating</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="pop-sec-title">// SMART COLLECTIONS &amp; #TAGS</div>
+                    <div class="pop-row">
+                      <span class="pop-pill pop-pill--purple is-active">#RPG</span>
+                      <span class="pop-pill">#JRPG</span>
+                      <span class="pop-pill">#OpenWorld</span>
+                      <span class="pop-pill">Belum Dimainkan (18)</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding-top:3px;border-top:1px solid rgba(255,255,255,0.08);">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="unr-kicker" style="font-size:6px;color:var(--text-muted);">RASIO</span>
+                      <div class="toggle-group"><button class="toggle-seg is-active">2:3</button><button class="toggle-seg">16:9</button></div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="unr-kicker" style="font-size:6px;color:var(--text-muted);">GRID</span>
+                      <div class="toggle-group"><button class="toggle-seg">S</button><button class="toggle-seg is-active">M</button><button class="toggle-seg">L</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Clean 6-Card Catalog Grid with 420ms Hover-Dwell Micro Reticle -->
+            <div class="poster-grid-6" style="gap:13px;">
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--purple">LOKAL</span><span class="poster-star">4.7 ★</span></div><img src="../assets/games/p5r-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Persona 5 Royal</h3><div class="poster-meta"><span>48j 10m</span><span>JRPG</span></div></div></article>
+              <article class="poster-card poster-card--short is-focused">
+                <div class="poster-card__top"><span class="poster-chip poster-chip--purple">LOKAL</span><span class="poster-star">4.6 ★</span></div>
+                <div class="dwell-badge"><span class="pulse-dot"></span><span>DWELL 420MS · LOCKED</span></div>
+                <img src="../assets/games/metaphor-cover.jpg" alt="" />
+                <div class="poster-card__bottom"><h3 class="poster-title">Metaphor: ReFantazio</h3><div class="poster-meta"><span>14j 20m</span><span>RPG</span></div></div>
+                <div class="dwell-progress"><span></span></div>
+              </article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--blue">STEAM</span><span class="poster-star">4.8 ★</span></div><img src="../assets/games/mhw-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Monster Hunter Wilds</h3><div class="poster-meta"><span>0m</span><span>STEAM</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--white">EPIC</span><span class="poster-star">4.7 ★</span></div><img src="../assets/games/rdr2-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Red Dead Redemption 2</h3><div class="poster-meta"><span>0m</span><span>EPIC</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--purple">LOKAL</span><span class="poster-star">4.7 ★</span></div><img src="../assets/games/witcher3-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">The Witcher 3</h3><div class="poster-meta"><span>0m</span><span>RPG</span></div></div></article>
+              <article class="poster-card poster-card--short"><div class="poster-card__top"><span class="poster-chip poster-chip--purple">LOKAL</span></div><img src="../assets/games/crimson-cover.jpg" alt="" /><div class="poster-card__bottom"><h3 class="poster-title">Crimson Desert</h3><div class="poster-meta"><span>0m</span><span>ACTION</span></div></div></article>
+            </div>
+          </section>
+        </main>
+
+        <!-- Anchored 34px Bottom HUD Rail -->
+        <footer class="bottom-hud">
+          <div class="hud-brand">
+            <span>UNRENDERED // LAUNCHER</span>
+            <span class="hud-brand-meta">28 Game · 1 Aktif: Persona 3 Reload</span>
+            <span class="hud-dl-mini">↓ Metaphor HD Pack · 64%</span>
+          </div>
+          <div class="hud-hints">
+            <span class="hud-hint"><span class="keycap">ENTER</span> Detail</span>
+            <span class="hud-hint"><span class="keycap">P</span> Mainkan</span>
+            <span class="hud-hint"><span class="keycap">CTRL+K</span> Cari</span>
+            <span class="hud-hint"><span class="keycap keycap--purple">CTRL+\</span> AI Workbench</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- =================================================================
+           2A. BEFORE — GAME DETAIL + MODAL SCRIM & LEGACY BLUE AI DRAWER
+           ================================================================= -->
+      <section id="view-before-detail" class="view-screen">
+        <header class="top-header">
+          <div class="header-left">
+            <div class="brand-lockup"><img src="../assets/logo/logo-unrendered.png" alt="" class="brand-logo" /><div class="brand-text-group"><span class="brand-name">UNRENDERED</span><span class="brand-sub">LAUNCHER</span></div></div>
+            <nav class="nav-segmented"><button class="nav-chip is-active">Semua <span class="nav-count">28</span></button><button class="nav-chip">Terakhir <span class="nav-count">5</span></button><button class="nav-chip">Favorit <span class="nav-count">4</span></button></nav>
+          </div>
+          <div class="header-right">
+            <div class="telemetry-pill"><span class="pulse-dot"></span><span>CPU <span class="telemetry-val">21%</span> · RAM <span class="telemetry-val">12.1GB</span></span></div>
+            <button class="hdr-btn hdr-btn--ai is-open">AI Aktif</button>
+            <button class="hdr-btn">Console</button>
+          </div>
+        </header>
+
+        <div class="detail-split detail-split--before">
+          <div class="detail-left" style="height:100%;">
+            <div class="detail-banner">
+              <img src="../assets/games/p3r-hero.jpg" alt="P3R" class="detail-banner-img" />
+              <div class="detail-banner-scrim"></div>
+              <div class="detail-top-bar"><button class="back-icon-btn">←</button><div class="trailer-pill"><span class="pulse-dot"></span><span>TRAILER HD</span></div></div>
+              <div class="detail-hero-row">
+                <img src="../assets/games/p3r-cover.jpg" alt="" class="detail-poster-thumb" />
+                <div class="detail-hero-info">
+                  <div class="hero-chips"><span class="chip-a1">OFFLINE SAFE</span><span class="chip-a1 chip-a1--amber">4.5 ★</span></div>
+                  <h1 class="detail-title">PERSONA 3 RELOAD</h1>
+                  <!-- Crowded 9-Button Action Dock -->
+                  <div class="detail-actions">
+                    <button class="btn-primary-lime">▶ Mainkan</button>
+                    <button class="btn-secondary-dark">⚙ Smart Optimizer</button>
+                    <button class="btn-purple-ai">✦ AI Companion</button>
+                    <button class="btn-secondary-dark" style="border-color:#2FA8FF;color:#8FD2FF;">🗺 Peta</button>
+                    <button class="btn-square-icon">★</button>
+                    <button class="btn-square-icon">📁</button>
+                    <button class="btn-square-icon">✎</button>
+                    <button class="btn-secondary-dark">↻ Metadata</button>
+                    <button class="btn-square-icon btn-square-icon--red">🗑</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-body">
+              <div class="stat-grid-4">
+                <div class="stat-card stat-card--amber"><span class="stat-value">4.5 / 5</span><span class="stat-label">Skor Komunitas</span></div>
+                <div class="stat-card"><span class="stat-value">52M</span><span class="stat-label">Total Playtime</span></div>
+                <div class="stat-card stat-card--blue"><span class="stat-value">UE4 DX12</span><span class="stat-label">Engine</span></div>
+                <div class="stat-card"><span class="stat-value">OFFLINE</span><span class="stat-label">Anti-Cheat Clear</span></div>
+              </div>
+              <div class="detail-two-col">
+                <div class="editorial-panel">
+                  <div class="editorial-block">
+                    <span class="editorial-kicker">// SINOPSIS &amp; CATATAN SISTEM</span>
+                    <p class="editorial-text">Masuki peran siswa pindahan yang terjebak dalam Dark Hour bersama skuad SEES.</p>
+                  </div>
+                  <div class="panel-card panel-card--purple">
+                    <div class="panel-card__head"><span class="unr-kicker" style="font-size:7px;color:var(--unr-purple-text);">// PREVIOUSLY ON...</span><span class="ai-prompt-chip is-hot">Buat Rekap</span></div>
+                    <p style="margin:0;font-size:11.5px;color:var(--text-muted);">Tertumpuk vertikal di satu halaman bersama Lore Archive, Gallery, Proteksi, Path, &amp; Deep REA...</p>
+                  </div>
+                  <div class="gallery-strip">
+                    <div class="gallery-thumb"><img src="../assets/games/p3r-hero.jpg" alt="" /></div>
+                    <div class="gallery-thumb"><img src="../assets/games/p5r-hero.jpg" alt="" /></div>
+                    <div class="gallery-thumb"><img src="../assets/games/metaphor-hero.jpg" alt="" /></div>
+                  </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:9px;">
+                  <div class="panel-card">
+                    <div class="panel-card__head"><span class="panel-card__title">PROTEKSI AI &amp; OVERLAY</span><span class="sticker-badge">CONFIRMED</span></div>
+                    <div class="toggle-row"><div><div class="toggle-row__title">In-Game AI Overlay</div></div><div class="slim-switch"></div></div>
+                    <div class="toggle-row"><div><div class="toggle-row__title">Baca State AI (Offline)</div></div><div class="slim-switch"></div></div>
+                  </div>
+                  <div class="panel-card">
+                    <div class="panel-card__head"><span class="panel-card__title">LIVE STATE · DEEP REA</span></div>
+                    <div class="unr-terminal" style="color:var(--unr-lime);">Tartarus Fl. 42 · Lv. 34</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal Scrim Blocking Main Screen + Legacy v1 Slate-Blue AI Drawer -->
+          <div class="modal-scrim-before">
+            <aside class="ai-drawer-before">
+              <div class="ai-before-header">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span style="font-size:13px;font-weight:700;color:#F3F5F9;">AI Companion</span>
+                  <div style="display:flex;gap:5px;">
+                    <span class="ai-before-chip">Hint 1 | Hint 2 | Full</span>
+                    <span class="ai-before-chip">Izin: Ask</span>
+                  </div>
+                </div>
+                <div class="ai-before-chip-cloud">
+                  <span class="ai-before-chip">Optimasi PC-ku</span>
+                  <span class="ai-before-chip">Lihat Layar</span>
+                  <span class="ai-before-chip">Bisa Jalan di PC?</span>
+                  <span class="ai-before-chip">Atasi Stutter</span>
+                  <span class="ai-before-chip">Fusion Persona</span>
+                  <span class="ai-before-chip">Rekomendasi</span>
+                </div>
+              </div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:9px;overflow:hidden;">
+                <div style="align-self:flex-end;padding:8px 11px;border-radius:10px;background:#1E293B;color:#F3F5F9;font-size:12px;">
+                  FPS sempat drop di Tartarus floor 42, bantu optimasi?
+                </div>
+                <div style="padding:7px 10px;border-radius:8px;background:#0B0D12;border:1px solid rgba(96,165,250,0.35);font-family:monospace;font-size:11px;color:#93C5FD;">
+                  • Memindai RTX 4060 &amp; Engine.ini...
+                </div>
+                <div style="font-size:12px;line-height:1.48;color:#D8E0EE;">
+                  Drop dipicu oleh <strong style="color:#fff;">Screen Space Reflections</strong>. Coba turunkan nilai di <code style="padding:1px 5px;border-radius:4px;background:rgba(255,255,255,0.1);color:#7AB0FF;">Engine.ini</code>.
+                </div>
+                <div class="ai-before-card">
+                  <div style="font-size:11px;font-weight:700;color:#93C5FD;">Patch Engine.ini (Proposal)</div>
+                  <pre style="margin:0;font-size:11px;color:#93C5FD;">r.Shadow.MaxResolution=1024
+r.SSR.Quality=2</pre>
+                  <!-- Single blue button, missing Reject button & diff highlight -->
+                  <button class="ai-before-btn-blue">Terapkan</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:7px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.1);">
+                <input type="text" class="ai-input" style="background:#0B0D12;border-color:rgba(255,255,255,0.16);" value="Tanya AI..." readonly />
+                <button style="height:34px;padding:0 13px;border-radius:8px;border:none;background:#2563EB;color:#fff;font-weight:700;font-size:12px;">Kirim</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           2B. AFTER — GAME DETAIL 3-TAB HUB + DOCKED "BEDAH" WORKBENCH
+           ================================================================= -->
+      <section id="view-after-detail" class="view-screen">
+        <header class="top-header">
+          <div class="header-left">
+            <div class="brand-lockup"><img src="../assets/logo/logo-unrendered.png" alt="" class="brand-logo" /><div class="brand-text-group"><span class="brand-name">UNRENDERED</span><span class="brand-sub">GAMECONTAINER</span></div></div>
+            <nav class="nav-segmented"><button class="nav-chip is-active">Semua <span class="nav-count">28</span></button><button class="nav-chip">Terakhir <span class="nav-count">5</span></button><button class="nav-chip">Favorit <span class="nav-count">4</span></button><button class="nav-chip">Download</button></nav>
+          </div>
+          <div class="header-right">
+            <button class="search-chip"><span>Cari game...</span><span class="kbd-tag">CTRL+K</span></button>
+            <div class="telemetry-pill"><span class="pulse-dot"></span><span>CPU <span class="telemetry-val">21%</span> · RAM <span class="telemetry-val">12.1GB</span></span></div>
+            <span class="header-clock">00:05</span>
+            <button class="hdr-btn hdr-btn--ai is-open"><img src="../assets/logo/logo-sub-head.png" alt="" style="width:12px;height:14px;object-fit:contain;" /> AI Docked</button>
+            <button class="hdr-btn">Console</button>
+            <div class="win-controls"><button class="win-btn">─</button><button class="win-btn">□</button><button class="win-btn">×</button></div>
+          </div>
+        </header>
+
+        <div class="detail-split detail-split--resizable">
+          <div class="detail-left">
+            <div class="detail-banner">
+              <img src="../assets/games/p3r-hero.jpg" alt="Persona 3 Reload" class="detail-banner-img" />
+              <div class="unr-bayer-dither" style="position:absolute;inset:0;pointer-events:none;"></div>
+              <div class="detail-banner-scrim"></div>
+              <div class="detail-top-bar">
+                <button class="back-icon-btn" title="Kembali">←</button>
+                <div class="trailer-pill"><span class="pulse-dot"></span><span>LIVE TRAILER · 1080P</span></div>
+              </div>
+              <div class="detail-hero-row">
+                <img src="../assets/games/p3r-cover.jpg" alt="" class="detail-poster-thumb" />
+                <div class="detail-hero-info">
+                  <div class="hero-chips">
+                    <span class="chip-a1 chip-a1--purple">LOKAL</span>
+                    <span class="chip-a1 chip-a1--amber">4.5 ★</span>
+                    <span class="chip-a1">OFFLINE SAFE</span>
+                    <span class="hero-genres">ADVENTURE · RPG · STRATEGY</span>
+                  </div>
+                  <h1 class="detail-title">PERSONA 3 RELOAD</h1>
+                  <!-- Clean 3-CTA Primary Dock + Tactical Icons -->
+                  <div class="detail-actions">
+                    <button class="btn-primary-lime">▶ Mainkan</button>
+                    <button class="btn-purple-ai" style="border-color:var(--unr-lime);">✦ AI Companion [Docked]</button>
+                    <button class="btn-secondary-dark">⚙ Smart Optimizer</button>
+                    <button class="btn-square-icon btn-square-icon--amber" title="Favorit">★</button>
+                    <button class="btn-square-icon btn-square-icon--blue" title="Peta Interaktif">🗺</button>
+                    <button class="btn-square-icon" title="Opsi Lainnya (Folder, Edit, Metadata, Hapus)">⋯</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3-Tab Editorial Console Sub-Nav -->
+            <div class="detail-subnav">
+              <div class="subtab-group">
+                <button class="subtab-pill is-active">01 // IKHTISAR &amp; MEDIA</button>
+                <button class="subtab-pill">02 // JURNAL &amp; LORE CODEX <span class="subtab-count">3</span></button>
+                <button class="subtab-pill">03 // BEDAH SISTEM &amp; REA</button>
+              </div>
+              <span class="unr-kicker" style="font-size:6.5px;color:var(--text-muted);">LB / RB SUB-TAB</span>
+            </div>
+
+            <!-- Clean Tab 1 Content -->
+            <div class="detail-body">
+              <div class="stat-grid-4">
+                <div class="stat-card stat-card--amber"><span class="stat-value">4.5 / 5</span><span class="stat-label">Skor Komunitas</span></div>
+                <div class="stat-card"><span class="stat-value">52M</span><span class="stat-label">Total Playtime</span></div>
+                <div class="stat-card stat-card--blue"><span class="stat-value">UE4 DX12</span><span class="stat-label">Engine Terdeteksi</span></div>
+                <div class="stat-card"><span class="stat-value">OFFLINE</span><span class="stat-label">Anti-Cheat Clear</span></div>
+              </div>
+
+              <div class="detail-two-col">
+                <div class="editorial-panel">
+                  <div class="editorial-block">
+                    <span class="editorial-kicker">// SINOPSIS &amp; CATATAN SISTEM</span>
+                    <p class="editorial-text">Masuki peran siswa pindahan yang terjebak dalam Dark Hour, jam tersembunyi antara satu hari dan hari berikutnya. Bangun ikatan Social Link dan taklukkan Menara Tartarus bersama skuad SEES.</p>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                      <span class="filter-chip filter-chip--pill" style="height:22px;">JRPG</span>
+                      <span class="filter-chip filter-chip--tag" style="height:22px;">#TurnBased</span>
+                      <span class="filter-chip filter-chip--tag" style="height:22px;">#ControllerReady</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="editorial-kicker" style="margin-bottom:7px;">// GALERI &amp; CUPLIKAN VISUAL</div>
+                  <div class="gallery-strip">
+                    <div class="gallery-thumb is-active"><img src="../assets/games/p3r-hero.jpg" alt="" /></div>
+                    <div class="gallery-thumb"><img src="../assets/games/p5r-hero.jpg" alt="" /></div>
+                    <div class="gallery-thumb"><img src="../assets/games/metaphor-hero.jpg" alt="" /></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Resizable Lime-Grip Divider -->
+          <div class="split-resizer" title="Drag to resize Split-Pane Workbench"></div>
+
+          <!-- Right: Purified UNRENDERED Docked "BEDAH" Workbench -->
+          <aside class="ai-workbench">
+            <div class="ai-header">
+              <div class="ai-header-top">
+                <div class="ai-title-wrap">
+                  <img src="../assets/logo/logo-sub-head.png" alt="" class="ai-mascot" />
+                  <span class="ai-title">AI COMPANION // BEDAH</span>
+                </div>
+                <span class="chip-a1 chip-a1--purple" style="height:20px;font-size:6px;">GEMINI 2.5</span>
+              </div>
+              <div class="ai-subchips">
+                <span class="ai-dock-pill">◫ DOCKED · CTRL+\</span>
+                <span class="chip-a1" style="height:20px;font-size:6px;">FOKUS: P3 RELOAD</span>
+                <span class="chip-a1 chip-a1--amber" style="height:20px;font-size:6px;">HINT 1 ▾</span>
+              </div>
+            </div>
+
+            <div class="ai-quick-prompts">
+              <button class="ai-prompt-chip is-hot">Optimasi PC-ku</button>
+              <button class="ai-prompt-chip">Lihat Layar</button>
+              <button class="ai-prompt-chip">Fusion Persona</button>
+              <button class="ai-prompt-chip">Atasi Stutter</button>
+              <button class="ai-prompt-chip">+Lainnya ▾</button>
+            </div>
+
+            <div class="ai-stream">
+              <div class="chat-user">FPS sempat drop di Tartarus floor 42, bisa bantu optimasi tanpa turunin tajamnya tekstur?</div>
+              <div class="tool-log">[GC-TOOL] Scan RTX 4060 (8GB) · 16GB RAM · Engine.ini UE4...</div>
+              <div class="chat-ai-card">
+                <span class="chat-ai-label">// ANALISIS BEDAH ENGINE</span>
+                <p class="chat-ai-text">Drop di lantai Tartarus dipicu oleh <span class="hl-amber">Screen Space Reflections</span> dan shadow map dinamis UE4. Menurunkan resolusi bayangan ke <span class="hl-lime">1024px</span> menjaga model karakter tetap tajam.</p>
+              </div>
+              <div class="gc-action-card">
+                <div class="gc-action-title"><span>PATCH: ENGINE.INI</span><span>BACKUP AUTO ✓</span></div>
+                <div class="gc-diff">
+                  <div class="diff-line diff-line--del"><span>-</span><span>r.Shadow.MaxResolution=2048</span></div>
+                  <div class="diff-line diff-line--add"><span>+</span><span>r.Shadow.MaxResolution=1024</span></div>
+                  <div class="diff-line diff-line--add"><span>+</span><span>r.SSR.Quality=2  ; stabil 60+ FPS</span></div>
+                </div>
+                <div class="gc-action-btns">
+                  <button class="btn-apply-lime">✓ Terapkan Patch</button>
+                  <button class="btn-reject-red">✕ Tolak</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ai-input-bar">
+              <input type="text" class="ai-input" value="Tanya build Persona atau optimasi..." readonly />
+              <button class="ai-send-btn">Kirim ➤</button>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="bottom-hud">
+          <div class="hud-brand"><span>UNRENDERED // DETAIL &amp; BEDAH WORKBENCH</span><span class="hud-brand-meta">Split-Pane Aktif · Tanpa Backdrop Gelap</span></div>
+          <div class="hud-hints">
+            <span class="hud-hint"><span class="keycap">A</span> Eksekusi</span>
+            <span class="hud-hint"><span class="keycap">LB/RB</span> Sub-Tab</span>
+            <span class="hud-hint"><span class="keycap keycap--purple">CTRL+\</span> Lepas Panel</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- =================================================================
+           2C. AFTER BONUS — TAB 2: JURNAL & LORE CODEX + QR PHONE HANDOFF
+           ================================================================= -->
+      <section id="view-after-lore" class="view-screen">
+        <header class="top-header">
+          <div class="header-left">
+            <div class="brand-lockup"><img src="../assets/logo/logo-unrendered.png" alt="" class="brand-logo" /><div class="brand-text-group"><span class="brand-name">UNRENDERED</span><span class="brand-sub">GAMECONTAINER</span></div></div>
+            <nav class="nav-segmented"><button class="nav-chip is-active">Semua <span class="nav-count">28</span></button><button class="nav-chip">Terakhir <span class="nav-count">5</span></button><button class="nav-chip">Favorit <span class="nav-count">4</span></button></nav>
+          </div>
+          <div class="header-right">
+            <div class="telemetry-pill"><span class="pulse-dot"></span><span>MOBILE BRIDGE <span class="telemetry-val">ONLINE</span></span></div>
+            <span class="header-clock">00:05</span>
+          </div>
+        </header>
+
+        <div class="detail-left" style="flex:1;">
+          <div class="detail-banner" style="height:212px;">
+            <img src="../assets/games/p3r-hero.jpg" alt="" class="detail-banner-img" />
+            <div class="unr-bayer-dither" style="position:absolute;inset:0;pointer-events:none;"></div>
+            <div class="detail-banner-scrim"></div>
+            <div class="detail-top-bar"><button class="back-icon-btn">←</button><div class="chip-a1 chip-a1--purple">LORE CODEX SYNC</div></div>
+            <div class="detail-hero-row">
+              <img src="../assets/games/p3r-cover.jpg" alt="" class="detail-poster-thumb" style="width:86px;" />
+              <div class="detail-hero-info">
+                <h1 class="detail-title" style="font-size:34px;">PERSONA 3 RELOAD</h1>
+                <div class="detail-actions">
+                  <button class="btn-primary-lime">▶ Mainkan</button>
+                  <button class="btn-purple-ai">✦ AI Companion</button>
+                  <button class="btn-square-icon btn-square-icon--blue">🗺</button>
+                  <button class="btn-square-icon">⋯</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="detail-subnav">
+            <div class="subtab-group">
+              <button class="subtab-pill">01 // IKHTISAR &amp; MEDIA</button>
+              <button class="subtab-pill is-active">02 // JURNAL &amp; LORE CODEX <span class="subtab-count" style="background:rgba(7,24,1,0.2);color:#071801;">3</span></button>
+              <button class="subtab-pill">03 // BEDAH SISTEM &amp; REA</button>
+            </div>
+            <span class="unr-kicker" style="font-size:6.5px;color:var(--unr-purple-text);">CTRL+SHIFT+B TANGKAP BUKU IN-GAME</span>
+          </div>
+
+          <div class="detail-body">
+            <div class="lore-codex-grid">
+              <!-- Dual-Pane Lore Codex Reader -->
+              <div class="dual-codex-card">
+                <div class="panel-card__head">
+                  <div>
+                    <span class="unr-kicker" style="font-size:7px;color:var(--unr-purple-text);">// DUAL-PANE LORE CODEX READER</span>
+                    <div style="font-size:14px;font-weight:800;color:#fff;margin-top:3px;">Catatan Riset Kirijo Group — Arsip #04</div>
+                  </div>
+                  <div style="display:flex;gap:5px;">
+                    <span class="pop-pill">A-</span>
+                    <span class="pop-pill is-active">A+</span>
+                    <span class="pop-pill">Sans ▾</span>
+                  </div>
+                </div>
+                <div class="dual-codex-split">
+                  <div class="codex-original-shot">
+                    <img src="../assets/games/p3r-hero.jpg" alt="Original Capture" />
+                    <div class="codex-shot-tag">CAPTURE ASLI · LORE</div>
+                  </div>
+                  <div class="codex-translation">
+                    <span class="unr-kicker" style="font-size:6.5px;color:var(--unr-lime);">TERJEMAHAN BAHASA INDONESIA · LENGKAP</span>
+                    <p style="margin:0;font-size:13px;line-height:1.58;color:var(--text-secondary);">
+                      &ldquo;Eksperimen manipulasi waktu di lantai dasar laboratorium menyebabkan distorsi spasial tepat pukul 00:00. Hanya individu dengan potensi Persona yang tetap sadar selama <strong style="color:var(--unr-lime);">Dark Hour</strong> berlangsung...&rdquo;
+                    </p>
+                    <p style="margin:0;font-size:12.5px;line-height:1.55;color:var(--text-muted);">
+                      Rekaman lengkap dari dokumen <em>Project Plume of Dusk</em> telah disimpan lokal &amp; siap dibaca dari ponsel tanpa perlu menjeda game.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Stack: Previously On + QR Phone Handoff -->
+              <div style="display:flex;flex-direction:column;gap:11px;">
+                <div class="panel-card panel-card--purple">
+                  <div class="panel-card__head">
+                    <span class="unr-kicker" style="font-size:7px;color:var(--unr-purple-text);">// PREVIOUSLY ON...</span>
+                    <span class="chip-a1" style="height:20px;font-size:6px;">ANTI-SPOILER</span>
+                  </div>
+                  <div style="font-size:12px;line-height:1.48;color:var(--text-secondary);">
+                    • Terakhir eksplorasi <strong style="color:var(--unr-lime);">Tartarus Blok Yabbashah Fl. 42</strong><br/>
+                    • Prioritas Social Link: Mitsuru Lv. 4 &amp; Request Elizabeth #34<br/>
+                    • Target Fuse berikutnya: Jack Frost + Pixie (Bufula)
+                  </div>
+                </div>
+
+                <div class="qr-handoff-box">
+                  <div class="qr-frame">
+                    <svg viewBox="0 0 32 32" width="100%" height="100%" shape-rendering="crispEdges">
+                      <rect width="32" height="32" fill="#fff"/>
+                      <path fill="#071801" d="M2,2h9v9H2zM4,4v5h5V4zM6,6h1v1H6zM21,2h9v9h-9zM23,4v5h5V4zM25,6h1v1h-1zM2,21h9v9H2zM4,23v5h5v-5zM6,25h1v1H6zM13,2h2v2h-2zM17,2h2v4h-2zM13,6h3v2h-3zM13,10h6v2h-6zM2,13h4v2H2zM8,13h4v4H8zM14,14h4v4h-4zM20,13h4v2h-4zM26,13h4v4h-4zM13,20h3v3h-3zM18,20h4v2h-4zM24,20h6v2h-6zM14,25h5v5h-5zM21,24h3v6h-3zM26,24h4v6h-4z"/>
+                    </svg>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:4px;">
+                    <span class="unr-kicker" style="font-size:7px;color:var(--unr-lime);">📱 BACA DI HP (QR HANDOFF)</span>
+                    <div style="font-size:12px;font-weight:700;color:#fff;">Lanjut Baca Naskah di Ponsel</div>
+                    <div style="font-size:11px;color:var(--text-muted);">Scan QR untuk membuka terjemahan ini &amp; Peta GPS langsung di layar HP saat game tetap berjalan.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="bottom-hud">
+          <div class="hud-brand"><span>UNRENDERED // LORE CODEX &amp; MOBILE SYNC</span><span class="hud-brand-meta">3 Arsip Tersimpan · Mobile Bridge Siap</span></div>
+          <div class="hud-hints"><span class="hud-hint"><span class="keycap">CTRL+SHIFT+B</span> Tangkap Teks Baru</span></div>
+        </footer>
+      </section>
+
+      <!-- =================================================================
+           3. AFTER — BIG PICTURE 10-FOOT CONSOLE MODE (ADAPTIVE SCALE + A-Z)
+           ================================================================= -->
+      <section id="view-after-console" class="view-screen" data-mode="10foot">
+        <div class="console-shell">
+          <img src="../assets/games/mhw-hero.jpg" alt="MHW" class="console-bg" />
+          <div class="unr-bayer-dither" style="position:absolute;inset:0;pointer-events:none;z-index:1;"></div>
+          <div class="console-scrim"></div>
+
+          <div class="console-top">
+            <div class="header-left">
+              <div class="brand-lockup" style="border-right-color:rgba(216,255,61,0.35);">
+                <img src="../assets/logo/logo-unrendered.png" alt="" class="brand-logo" style="width:32px;height:32px;" />
+                <div class="brand-text-group">
+                  <span class="brand-name" style="font-size:10px;">UNRENDERED</span>
+                  <span class="brand-sub" style="font-size:11px;">10-FOOT · 2D SPATIAL</span>
+                </div>
+              </div>
+              <span class="keycap" style="height:24px;font-size:9px;">L1</span>
+              <div class="console-cats">
+                <button class="console-cat is-active">Semua 128</button>
+                <button class="console-cat">Terakhir</button>
+                <button class="console-cat">Favorit</button>
+                <button class="console-cat">Steam</button>
+                <button class="console-cat">Recomp</button>
+              </div>
+              <span class="keycap" style="height:24px;font-size:9px;">R1</span>
+            </div>
+
+            <div class="header-right" style="gap:9px;">
+              <!-- 2D Focusable Console Top Controls -->
+              <button class="hdr-btn" style="height:34px;font-size:13px;border-color:rgba(216,255,61,0.45);">🔍 Cari [△]</button>
+              <button class="hdr-btn hdr-btn--ai" style="height:34px;font-size:13px;">✦ AI</button>
+              <div class="telemetry-pill" style="height:34px;font-size:20px;"><span class="pulse-dot"></span><span>PAD #1 · <span class="telemetry-val">18%</span></span></div>
+              <span class="header-clock" style="font-size:23px;">00:05</span>
+              <button class="hdr-btn" style="height:34px;font-size:13px;">Desktop</button>
+            </div>
+          </div>
+
+          <div class="console-hero">
+            <div class="hero-chips">
+              <span class="chip-a1 chip-a1--blue" style="height:28px;">STEAM</span>
+              <span class="chip-a1" style="height:28px;">4K HDR READY</span>
+              <span class="chip-a1 chip-a1--amber" style="height:28px;">4.8 ★</span>
+              <span class="hero-genres" style="font-size:13.5px;">ACTION · HUNTING · RPG</span>
+            </div>
+            <h1 class="console-title">MONSTER HUNTER WILDS</h1>
+            <div class="console-bar"></div>
+            <div class="console-meta">// SIAP DILUNCURKAN · PLAYTIME 0J · STEAM CLOUD AKTIF</div>
+            <div class="hero-actions" style="margin-top:4px;">
+              <button class="btn-primary-lime gp-focus" style="height:44px;padding:0 24px;font-size:15px;">▶ Mainkan Sekarang</button>
+              <button class="btn-secondary-dark" style="height:44px;padding:0 20px;font-size:14px;">Detail &amp; Opsi</button>
+              <button class="btn-purple-ai" style="height:44px;padding:0 20px;font-size:14px;">✦ AI Companion</button>
+            </div>
+          </div>
+
+          <!-- Couch Quick-Jump A-Z Scrubber -->
+          <div style="display:flex;flex-direction:column;gap:12px;position:relative;z-index:10;">
+            <div class="az-scrubber-bar">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="keycap keycap--purple" style="height:22px;font-size:8.5px;">△ / Y</span>
+                <span class="unr-kicker" style="font-size:9px;color:var(--unr-lime);">QUICK-JUMP A–Z</span>
+              </div>
+              <div class="az-letters">
+                <span class="az-char">#</span><span class="az-char">A</span><span class="az-char">B</span><span class="az-char">C</span><span class="az-char">D</span><span class="az-char">E</span><span class="az-char">F</span><span class="az-char">G</span><span class="az-char">H</span><span class="az-char">I</span><span class="az-char">J</span><span class="az-char">K</span><span class="az-char">L</span>
+                <span class="az-char is-active">M</span>
+                <span class="az-char">N</span><span class="az-char">O</span><span class="az-char">P</span><span class="az-char">R</span><span class="az-char">S</span><span class="az-char">T</span><span class="az-char">W</span><span class="az-char">Z</span>
+              </div>
+              <span class="unr-terminal" style="font-size:20px;color:var(--text-primary);">Huruf &lsquo;M&rsquo; · 14 / 128</span>
+            </div>
+
+            <div class="console-carousel">
+              <article class="console-card is-focused"><div class="poster-card__top"><span class="poster-chip poster-chip--blue" style="font-size:8px;">STEAM</span><span class="poster-chip poster-chip--lime" style="font-size:8px;">FOKUS</span></div><img src="../assets/games/mhw-cover.jpg" alt="" /></article>
+              <article class="console-card"><div class="poster-card__top"><span class="poster-chip poster-chip--lime" style="font-size:8px;">PLAYING</span></div><img src="../assets/games/p3r-cover.jpg" alt="" /></article>
+              <article class="console-card"><div class="poster-card__top"><span class="poster-chip poster-chip--purple" style="font-size:8px;">LOKAL</span></div><img src="../assets/games/metaphor-cover.jpg" alt="" /></article>
+              <article class="console-card"><div class="poster-card__top"><span class="poster-chip poster-chip--white" style="font-size:8px;">EPIC</span></div><img src="../assets/games/rdr2-cover.jpg" alt="" /></article>
+              <article class="console-card"><div class="poster-card__top"><span class="poster-chip poster-chip--purple" style="font-size:8px;">LOKAL</span></div><img src="../assets/games/witcher3-cover.jpg" alt="" /></article>
+              <article class="console-card"><div class="poster-card__top"><span class="poster-chip poster-chip--amber" style="font-size:8px;">RECOMP</span></div><img src="../assets/games/botw-cover.jpg" alt="" /></article>
+            </div>
+          </div>
+
+          <div class="console-hud">
+            <div class="hud-brand" style="font-size:9.5px;"><span>UNRENDERED CONSOLE</span><span class="hud-brand-meta" style="font-size:13px;">2D Spatial Nav · 10-Foot Scale</span></div>
+            <div class="hud-hints" style="gap:16px;">
+              <span class="hud-hint" style="font-size:13.5px;"><span class="keycap" style="font-size:8.5px;height:22px;">✕ / A</span> Mainkan</span>
+              <span class="hud-hint" style="font-size:13.5px;"><span class="keycap" style="font-size:8.5px;height:22px;">□ / X</span> Favorit</span>
+              <span class="hud-hint" style="font-size:13.5px;"><span class="keycap keycap--purple" style="font-size:8.5px;height:22px;">△ / Y</span> Lompat A–Z</span>
+              <span class="hud-hint" style="font-size:13.5px;"><span class="keycap" style="font-size:8.5px;height:22px;">D-PAD 2D</span> Navigasi</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           4. AFTER — SMART MORPHING IN-GAME OVERLAY & UNIFIED GAMEBAR
+           ================================================================= -->
+      <section id="view-after-gamebar" class="view-screen">
+        <div class="gamebar-viewport">
+          <img src="../assets/games/p3r-hero.jpg" alt="" class="gamebar-game-bg" />
+          <div class="gamebar-game-vignette"></div>
+
+          <div class="gamebar-gameplay-tag"><span class="pulse-dot"></span><span>GAMEPLAY AKTIF · PERSONA 3 RELOAD (1080P BORDERLESS)</span></div>
+
+          <!-- Top-Left Pinned HUD -->
+          <div class="pinned-hud-stack">
+            <div style="display:flex;gap:6px;">
+              <span class="chip-a1 chip-a1--red"><span class="pulse-dot pulse-dot--red"></span>REC 02:14</span>
+              <span class="chip-a1 chip-a1--blue">REPLAY 30S</span>
+            </div>
+            <div class="hud-card">
+              <div class="hud-card__head"><span class="hud-card__kicker">PERFORMA</span><span class="hud-fps">118 FPS</span></div>
+              <div class="hud-perf-grid">
+                <span>CPU <span class="hud-perf-val">24%</span></span><span>GPU <span class="hud-perf-val">68%</span></span>
+                <span>RAM <span class="hud-perf-val">11.8G</span></span><span>VRAM <span class="hud-perf-val">5.4G</span></span>
+              </div>
+              <svg viewBox="0 0 220 26" style="width:100%;height:26px;margin-top:4px;">
+                <polyline fill="none" stroke="#D8FF3D" stroke-width="2" points="0,18 22,15 44,19 66,11 88,13 110,8 132,12 154,7 176,10 198,6 220,5" />
+              </svg>
+            </div>
+            <div class="hud-card" style="flex-direction:row;display:flex;align-items:center;justify-content:space-between;">
+              <span class="unr-terminal" style="font-size:22px;color:#fff;">00:35</span>
+              <span class="unr-terminal" style="font-size:17px;color:var(--unr-lime);">Sesi 52:18</span>
+            </div>
+          </div>
+
+          <!-- Zero-Collision Morph Callout (No overlapping 188x44 capsule!) -->
+          <div class="capsule-morphed-ghost">
+            <span class="pulse-dot pulse-dot--purple"></span>
+            <span>KAPSUL 188×44 MELEBUR KE GAME BAR (0% TABRAKAN)</span>
+          </div>
+
+          <!-- Wider Labeled 8-Tab GameBar Blade -->
+          <aside class="gb-blade">
+            <nav class="gb-rail">
+              <div class="gb-rail-tabs">
+                <span class="keycap" style="font-size:5.5px;height:16px;">↑/↓ · LB</span>
+                <button class="gb-rail-btn is-active"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="gb-rail-lbl">BERANDA</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="20" y1="21" x2="20" y2="16"/></svg><span class="gb-rail-lbl">AUDIO</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span class="gb-rail-lbl">CAPTURE</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg><span class="gb-rail-lbl">PERF</span></button>
+                <button class="gb-rail-btn gb-rail-btn--ai"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg><span class="gb-rail-lbl">AI</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/></svg><span class="gb-rail-lbl">PETA</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg><span class="gb-rail-lbl">LORE</span></button>
+                <button class="gb-rail-btn"><svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg><span class="gb-rail-lbl">SISTEM</span></button>
+              </div>
+              <span class="keycap" style="font-size:5.5px;height:16px;">RB</span>
+            </nav>
+
+            <div class="gb-main">
+              <header class="gb-header">
+                <div>
+                  <div style="display:flex;align-items:center;gap:7px;">
+                    <span class="unr-tech" style="color:#fff;">BERANDA</span>
+                    <span class="chip-a1 chip-a1--purple" style="height:19px;font-size:5.5px;">AI DOCKED · STEALTH 6S</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--unr-lime);margin-top:3px;">● Persona 3 Reload · 52:18</div>
+                </div>
+                <span class="unr-terminal" style="font-size:19px;color:#fff;">00:35</span>
+              </header>
+
+              <div class="gb-body">
+                <div class="gb-card gb-card--hero">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <div><div class="unr-kicker" style="font-size:6px;color:var(--unr-lime);">SEDANG BERJALAN</div><div style="font-size:13.5px;font-weight:800;color:#fff;margin-top:2px;">Persona 3 Reload</div></div>
+                    <span class="unr-terminal" style="font-size:18px;color:var(--unr-lime);">52:18</span>
+                  </div>
+                  <!-- Visible 2D Spatial Focus Ring on Lanjut -->
+                  <div class="gb-btn-grid-3">
+                    <button class="gb-btn gb-btn--lime gp-focus">▶ Lanjut</button>
+                    <button class="gb-btn">📷 Foto</button>
+                    <button class="gb-btn gb-btn--red">⏻ Tutup</button>
+                  </div>
+                  <div style="padding:6px 9px;border-radius:7px;background:rgba(4,16,0,0.8);border:1px solid rgba(216,255,61,0.28);">
+                    <div style="font-size:10.5px;color:var(--text-muted);">● Baca State Game (AI) <strong style="color:var(--unr-lime);float:right;">ON</strong></div>
+                    <div class="unr-terminal" style="font-size:16px;color:var(--unr-lime);">Tartarus Fl. 42 · Lv. 34 · HP 100% · SP 64%</div>
+                  </div>
+                </div>
+
+                <div class="gb-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="unr-kicker" style="font-size:6px;color:var(--text-muted);">KAPSUL AI &amp; CAPTURE CEPAT</span>
+                    <span class="chip-a1" style="height:19px;font-size:5.5px;">STEALTH AUTO-FADE ✓</span>
+                  </div>
+                  <div class="gb-btn-grid-2">
+                    <button class="gb-btn gb-btn--red-solid">● Stop (02:14)</button>
+                    <button class="gb-btn gb-btn--blue">Simpan Replay 30s</button>
+                  </div>
+                </div>
+
+                <div class="gb-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="unr-kicker" style="font-size:6px;color:var(--text-muted);">PIN WIDGET HUD (D-PAD 2D)</span>
+                    <span class="unr-terminal" style="font-size:15px;">85% Opacity</span>
+                  </div>
+                  <div class="gb-btn-grid-2">
+                    <button class="gb-pin-btn is-active"><span>Performa FPS</span><span>✓</span></button>
+                    <button class="gb-pin-btn is-active"><span>Jam &amp; Sesi</span><span>✓</span></button>
+                    <button class="gb-pin-btn"><span>Musik Mini</span><span>+</span></button>
+                    <button class="gb-pin-btn is-active"><span>Catatan Game</span><span>✓</span></button>
+                  </div>
+                </div>
+
+                <div class="gb-card">
+                  <div style="display:flex;justify-content:space-between;"><span class="unr-kicker" style="font-size:6px;color:var(--text-muted);">QUICK LAUNCH</span><span class="unr-kicker" style="font-size:6px;color:var(--unr-lime);">MODE KONSOL →</span></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:#fff;"><span>Metaphor: ReFantazio</span><span class="keycap">MAIN</span></div>
+                </div>
+              </div>
+
+              <footer class="gb-footer">
+                <div class="gb-cheatsheet">
+                  <span><strong style="color:var(--unr-lime);">CTRL+SHIFT:</strong> [O] Bar · [A] AI · [T] Translate · [B] Lore · [M] Peta</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div class="hud-hints" style="gap:9px;">
+                    <span class="hud-hint" style="font-size:10px;"><span class="keycap">A</span> Pilih</span>
+                    <span class="hud-hint" style="font-size:10px;"><span class="keycap">D-PAD 2D</span> Grid</span>
+                    <span class="hud-hint" style="font-size:10px;"><span class="keycap">↑/↓</span> Rail</span>
+                  </div>
+                  <span class="unr-kicker" style="font-size:6px;color:var(--unr-lime);">GAME BAR v2.5</span>
+                </div>
+              </footer>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           5A. BEFORE — LEGACY v1 SLATE-BLUE LAUNCH & MODAL COLLISION
+           ================================================================= -->
+      <section id="view-before-launch" class="view-screen">
+        <div class="launch-stage launch-before-bg">
+          <img src="../assets/games/p3r-hero.jpg" alt="" class="launch-before-hero-blur" />
+          <div class="launch-before-aura"></div>
+          <div class="launch-before-ring"></div>
+
+          <!-- Inset showing CommandSearchModal legacy slate-blue clash too -->
+          <div class="legacy-cmd-inset">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.1);margin-bottom:8px;">
+              <span style="font-size:12px;color:#60A5FA;font-weight:700;">🔍 CommandSearchModal (Legacy v1)</span>
+              <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.1);color:#A6B0C3;">ESC</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 9px;border-radius:8px;background:rgba(52,211,153,0.12);border:1px solid rgba(96,165,250,0.45);">
+              <span style="font-size:12px;font-weight:700;color:#F3F5F9;">Persona 3 Reload</span>
+              <span style="padding:3px 9px;border-radius:6px;background:#F3F5F9;color:#080A0F;font-size:10px;font-weight:800;">Mainkan</span>
+            </div>
+          </div>
+
+          <div class="launch-before-card">
+            <img src="../assets/games/p3r-cover.jpg" alt="" class="launch-before-poster" />
+            <h2 class="launch-before-title">Persona 3 Reload</h2>
+            <div class="launch-before-bar"><span></span></div>
+            <div style="font-size:12px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#A6B0C3;">
+              MEMULAI PERSONA 3 RELOAD...
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           5B. AFTER — UNRENDERED v2.5 DIEGETIC CARTRIDGE LOCK-IN
+           ================================================================= -->
+      <section id="view-after-launch" class="view-screen">
+        <div class="launch-stage launch-after-bg">
+          <img src="../assets/games/p3r-hero.jpg" alt="" class="launch-before-hero-blur" style="opacity:0.42;" />
+          <div class="unr-bayer-dither" style="position:absolute;inset:0;pointer-events:none;"></div>
+          <div class="launch-after-aura"></div>
+          <div class="aperture-beam"></div>
+
+          <div class="cartridge-reticle">
+            <span class="frame-corner frame-corner--tl"></span>
+            <span class="frame-corner frame-corner--tr"></span>
+            <span class="frame-corner frame-corner--bl"></span>
+            <span class="frame-corner frame-corner--br"></span>
+
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="chip-a1"><span class="pulse-dot"></span>CARTRIDGE LOCK-IN</span>
+              <span class="chip-a1 chip-a1--purple">FOLEY ARMED</span>
+            </div>
+
+            <img src="../assets/games/p3r-cover.jpg" alt="Persona 3 Reload" class="cartridge-poster" />
+
+            <h1 class="hero-title" style="font-size:46px;">PERSONA 3 RELOAD</h1>
+
+            <div class="preflight-ticker">
+              <div><span class="preflight-ok">[✓]</span> MOUNTING CONTAINER: D:\GAMES\P3R\P3R.EXE</div>
+              <div><span class="preflight-ok">[✓]</span> ANTI-CHEAT GUARD: OFFLINE SAFE · AI OVERLAY ARMED</div>
+              <div><span class="preflight-ok">[●]</span> ZERO-TAX GPU SUSPEND: ENGAGED (0% OVERHEAD)</div>
+            </div>
+
+            <div class="launch-after-bar"><span></span></div>
+
+            <div style="width:100%;display:flex;align-items:center;justify-content:space-between;">
+              <span class="unr-kicker" style="font-size:7px;color:var(--unr-lime);">IGNITION SEQUENCE · 850MS</span>
+              <span class="hud-hint" style="font-size:11px;"><span class="keycap">SPACE / A</span> Lewati Instan</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Interactive Switcher (hidden when ?clean=1) -->
+  <div class="proto-switcher" id="protoSwitcher">
+    <button class="proto-btn proto-btn--before" data-switch="before-library">1A BEFORE LIB</button>
+    <button class="proto-btn" data-switch="after-library">1B AFTER LIB</button>
+    <button class="proto-btn proto-btn--before" data-switch="before-detail">2A BEFORE DETAIL</button>
+    <button class="proto-btn" data-switch="after-detail">2B AFTER DETAIL</button>
+    <button class="proto-btn" data-switch="after-lore">2C LORE QR</button>
+    <button class="proto-btn" data-switch="after-console">3B AFTER CONSOLE</button>
+    <button class="proto-btn" data-switch="after-gamebar">4B AFTER GAMEBAR</button>
+    <button class="proto-btn proto-btn--before" data-switch="before-launch">5A BEFORE LAUNCH</button>
+    <button class="proto-btn" data-switch="after-launch">5B AFTER LAUNCH</button>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('clean') === '1') {
+        document.body.classList.add('clean-mode');
+      }
+      const views = {};
+      document.querySelectorAll('.view-screen').forEach((el) => {
+        views[el.id.replace('view-', '')] = el;
+      });
+      const btns = document.querySelectorAll('[data-switch]');
+      function setView(name) {
+        if (!views[name]) name = 'after-library';
+        Object.keys(views).forEach((k) => views[k].classList.toggle('is-active', k === name));
+        btns.forEach((b) => b.classList.toggle('is-active', b.dataset.switch === name));
+      }
+      setView(params.get('view') || 'after-library');
+      btns.forEach((b) => b.addEventListener('click', () => setView(b.dataset.switch)));
+    })();
+  </script>
+</body>
+</html>

@@ -28,17 +28,18 @@ import {
   VolumeOnIcon,
 } from './Icons.jsx';
 import { useGamepad } from '../hooks/useGamepad.js';
+import { findNextSpatialTarget } from '../hooks/useSpatialNav.js';
 import logoUnrendered from '../assets/unrendered/logo/logo-unrendered.png';
 
 const TABS = [
-  { id: 'home', label: 'Beranda', Icon: HomeIcon },
-  { id: 'audio', label: 'Audio', Icon: SlidersIcon },
-  { id: 'capture', label: 'Capture', Icon: VideoIcon },
-  { id: 'perf', label: 'Performa', Icon: CpuIcon },
-  { id: 'system', label: 'Sistem', Icon: SettingsIcon },
-  { id: 'ai', label: 'AI Copilot', Icon: SparklesIcon },
-  { id: 'map', label: 'Peta', Icon: MapIcon },
-  { id: 'notes', label: 'Catatan', Icon: NoteIcon },
+  { id: 'home', label: 'Beranda', shortLabel: 'BERANDA', Icon: HomeIcon },
+  { id: 'audio', label: 'Audio', shortLabel: 'AUDIO', Icon: SlidersIcon },
+  { id: 'capture', label: 'Capture', shortLabel: 'CAPTURE', Icon: VideoIcon },
+  { id: 'perf', label: 'Performa', shortLabel: 'PERF', Icon: CpuIcon },
+  { id: 'system', label: 'Sistem', shortLabel: 'SISTEM', Icon: SettingsIcon },
+  { id: 'ai', label: 'AI Copilot', shortLabel: 'AI', Icon: SparklesIcon },
+  { id: 'map', label: 'Peta', shortLabel: 'PETA', Icon: MapIcon },
+  { id: 'notes', label: 'Catatan', shortLabel: 'CATATAN', Icon: NoteIcon },
 ];
 
 const FOCUS_RING =
@@ -86,7 +87,7 @@ function pickSupportedRecorderMime() {
   return candidates.find((m) => window.MediaRecorder.isTypeSupported(m)) || '';
 }
 
-function Sparkline({ values = [], color = '#60A5FA', max = 100 }) {
+function Sparkline({ values = [], color = '#D8FF3D', max = 100 }) {
   const clean = values.slice(-24);
   if (clean.length < 2) {
     return <div className="h-7 flex items-center text-[10px] text-[#64748B]">Mengumpulkan...</div>;
@@ -861,11 +862,16 @@ export function GameBarOverlay() {
       }
 
       if (focusZone === 'rail') {
-        // Strictly ignore D-pad on the rail: page switching is LB/RB only
-        if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        if (action === 'up' || action === 'down') {
+          const curIdx = TABS.findIndex((t) => t.id === activeTab);
+          const delta = action === 'down' ? 1 : -1;
+          const nextIdx = (curIdx + delta + TABS.length) % TABS.length;
+          const nextId = TABS[nextIdx].id;
+          setActiveTab(nextId);
+          focusRailTab(nextId);
           return;
         }
-        if (action === 'confirm') {
+        if (action === 'right' || action === 'confirm') {
           setFocusZone('content');
           focusFirstContentControl();
         }
@@ -886,9 +892,24 @@ export function GameBarOverlay() {
       if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
         const root = contentRef.current;
         if (!root) return;
-        const focusables = Array.from(
-          root.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
-        ).filter((el) => el.offsetParent !== null);
+        const selector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+        const spatialTarget = findNextSpatialTarget(
+          root,
+          root.contains(activeEl) ? activeEl : null,
+          action,
+          selector
+        );
+        if (spatialTarget) {
+          spatialTarget.focus();
+          spatialTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          return;
+        }
+        if (action === 'left') {
+          setFocusZone('rail');
+          focusRailTab(activeTab);
+          return;
+        }
+        const focusables = Array.from(root.querySelectorAll(selector)).filter((el) => el.offsetParent !== null);
         if (focusables.length === 0) return;
         const idx = focusables.indexOf(activeEl);
         const step = action === 'up' || action === 'left' ? -1 : 1;
@@ -963,10 +984,10 @@ export function GameBarOverlay() {
         <span className="unr-corner unr-corner--bl rounded-bl-[10px]" />
         <span className="unr-corner unr-corner--br rounded-br-[10px]" />
 
-        {/* Left Vertical Console Icon Rail */}
+        {/* Left Vertical Console Icon + Label Rail */}
         <nav
           aria-label="Navigasi Game Bar"
-          className={`w-[56px] shrink-0 border-r py-2.5 flex flex-col items-center justify-between z-10 transition-colors ${
+          className={`w-[68px] shrink-0 border-r py-2.5 flex flex-col items-center justify-between z-10 transition-colors ${
             focusZone === 'rail'
               ? 'bg-[#041000]/75 border-[#D8FF3D]/35 ring-1 ring-inset ring-[#D8FF3D]/35'
               : 'bg-[#041000]/58 border-[#D8FF3D]/14'
@@ -982,8 +1003,8 @@ export function GameBarOverlay() {
             <span className="px-1.5 py-0.5 rounded-[5px] bg-[#12340A] border border-[#D8FF3D]/55 unr-kicker text-[6.5px] text-[#D8FF3D]">LB</span>
           </div>
 
-          <div className="flex flex-col items-center gap-1.5 my-2">
-            {TABS.map(({ id, label, Icon }) => {
+          <div className="flex flex-col items-center gap-1 my-1.5 overflow-y-auto no-scrollbar">
+            {TABS.map(({ id, label, shortLabel, Icon }) => {
               const isActive = activeTab === id;
               const isRailFocused = isActive && focusZone === 'rail';
               const hasRecBadge = id === 'capture' && (isRecording || replayArmed);
@@ -1002,10 +1023,10 @@ export function GameBarOverlay() {
                     setActiveTab(id);
                     setFocusZone('rail');
                   }}
-                  className={`relative w-[38px] h-[38px] rounded-[10px] border flex items-center justify-center transition-all ${FOCUS_RING} ${
+                  className={`relative w-[54px] py-1.5 rounded-[10px] border flex flex-col items-center justify-center gap-1 transition-all ${FOCUS_RING} ${
                     isActive
                       ? `bg-[#D8FF3D] border-[#D8FF3D] text-[#071801] shadow-[0_4px_14px_rgba(216,255,61,0.34)] ${
-                          isRailFocused ? 'ring-2 ring-white scale-105' : ''
+                          isRailFocused ? 'ring-2 ring-white scale-[1.03]' : ''
                         }`
                       : isAiTab
                         ? 'border-[#884CFA]/45 text-[#C7A6FF] hover:bg-white/8 hover:text-white'
@@ -1013,12 +1034,15 @@ export function GameBarOverlay() {
                   }`}
                 >
                   {isActive && (
-                    <span className="absolute -left-[9px] top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#D8FF3D]" />
+                    <span className="absolute -left-[7px] top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#D8FF3D]" />
                   )}
-                  <Icon className="w-[17px] h-[17px]" />
+                  <Icon className="w-[15px] h-[15px]" />
+                  <span className="unr-kicker text-[5.5px] leading-none tracking-tight">
+                    {shortLabel || label}
+                  </span>
                   {hasRecBadge && (
                     <span
-                      className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+                      className={`absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full ${
                         isRecording ? 'bg-[#FF3B3B] shadow-[0_0_6px_#FF3B3B] animate-ping' : 'bg-[#2FA8FF]'
                       }`}
                     />
@@ -1047,8 +1071,11 @@ export function GameBarOverlay() {
           {/* Compact Top Status Header */}
           <header className="px-3.5 py-2.5 border-b border-[#D8FF3D]/14 flex items-center justify-between gap-2 shrink-0 bg-[#041000]/42">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <h1 className="unr-tech text-[13px] text-white uppercase truncate">{currentTabMeta.label}</h1>
+                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[#884CFA]/20 border border-[#884CFA]/55 unr-kicker text-[6px] text-[#D7C2FF]">
+                  AI DOCKED
+                </span>
                 <span
                   className={`px-1.5 py-0.5 rounded-[5px] border text-[9.5px] font-bold tracking-tight shrink-0 ${
                     focusZone === 'content'
@@ -1056,7 +1083,7 @@ export function GameBarOverlay() {
                       : 'bg-[#D8FF3D]/12 border-[#D8FF3D]/42 text-[#D8FF3D]'
                   }`}
                 >
-                  {focusZone === 'content' ? 'Di Menu • B Kembali' : 'Pilih Tab • Tekan A'}
+                  {focusZone === 'content' ? 'Di Menu • B Kembali' : 'Pilih Tab • ↑↓ / A'}
                 </span>
                 {isRecording && (
                   <span className="px-1.5 py-0.5 rounded-[5px] bg-[#FF3B3B]/20 border border-[#FF3B3B] unr-kicker text-[6.5px] text-white animate-pulse tabular-nums">
@@ -1351,7 +1378,7 @@ export function GameBarOverlay() {
                         <button
                           type="button"
                           onClick={() => window.api.captureTakeScreenshot({ gameName: 'Desktop' })}
-                          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-bold text-white transition ${FOCUS_RING}`}
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition ${FOCUS_RING}`}
                         >
                           <CameraIcon className="w-3.5 h-3.5" />
                           Screenshot
@@ -1665,7 +1692,7 @@ export function GameBarOverlay() {
                       const res = await window.api.gameBarSetDefaultAudioDevice(e.target.value);
                       if (res?.ok) refreshAudio();
                     }}
-                    className={`w-full px-2.5 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] ${FOCUS_RING}`}
+                    className={`w-full px-2.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white ${FOCUS_RING}`}
                   >
                     {(audioState.output?.devices || []).map((d) => (
                       <option key={d.id} value={d.id}>
@@ -1713,7 +1740,7 @@ export function GameBarOverlay() {
                       const res = await window.api.gameBarSetDefaultAudioDevice(e.target.value);
                       if (res?.ok) refreshAudio();
                     }}
-                    className={`w-full px-2.5 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] ${FOCUS_RING}`}
+                    className={`w-full px-2.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white ${FOCUS_RING}`}
                   >
                     {(audioState.input?.devices || []).map((d) => (
                       <option key={d.id} value={d.id}>
@@ -1841,7 +1868,7 @@ export function GameBarOverlay() {
                           .captureTakeScreenshot({ gameName: state.activeGame?.name || 'Desktop' })
                           .then(refreshCaptures)
                       }
-                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-bold text-white ${FOCUS_RING}`}
+                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] ${FOCUS_RING}`}
                     >
                       <CameraIcon className="w-3.5 h-3.5" />
                       Screenshot
@@ -1876,7 +1903,7 @@ export function GameBarOverlay() {
                         type="button"
                         disabled={replayBusy}
                         onClick={handleSaveReplay}
-                        className={`flex-1 py-1.5 px-2.5 rounded-xl bg-[#2563EB]/25 hover:bg-[#2563EB]/40 border border-[#60A5FA]/40 text-[11px] font-bold text-[#93C5FD] ${FOCUS_RING}`}
+                        className={`flex-1 py-1.5 px-2.5 rounded-xl bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/60 text-[11px] font-bold text-[#E8DCFF] ${FOCUS_RING}`}
                       >
                         {replayBusy ? 'Menyimpan...' : 'Simpan Klip'}
                       </button>
@@ -1898,7 +1925,7 @@ export function GameBarOverlay() {
                           type="checkbox"
                           checked={recSystemAudio}
                           onChange={(e) => setRecSystemAudio(e.target.checked)}
-                          className="accent-[#60A5FA]"
+                          className="accent-[#D8FF3D]"
                         />
                         Audio
                       </label>
@@ -1907,7 +1934,7 @@ export function GameBarOverlay() {
                           type="checkbox"
                           checked={recMicAudio}
                           onChange={(e) => setRecMicAudio(e.target.checked)}
-                          className="accent-[#60A5FA]"
+                          className="accent-[#D8FF3D]"
                         />
                         Mic
                       </label>
@@ -1920,7 +1947,7 @@ export function GameBarOverlay() {
                         });
                         if (updated) setState((p) => ({ ...p, settings: updated }));
                       }}
-                      className={`px-2 py-1 rounded-lg bg-[#121620] border border-white/14 text-[11px] ${FOCUS_RING}`}
+                      className={`px-2 py-1 rounded-lg bg-[#041000] border border-white/14 text-[11px] text-white ${FOCUS_RING}`}
                     >
                       <option value="30">Replay 30s</option>
                       <option value="60">Replay 60s</option>
@@ -1968,7 +1995,7 @@ export function GameBarOverlay() {
                                 type="text"
                                 value={renameDraft}
                                 onChange={(e) => setRenameDraft(e.target.value)}
-                                className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#121620] border border-white/15 text-[11px]"
+                                className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#041000] border border-white/15 text-[11px] text-white"
                               />
                               <button
                                 type="button"
@@ -1981,7 +2008,7 @@ export function GameBarOverlay() {
                                   if (res?.ok) refreshCaptures();
                                   else showBarToast('Gagal Rename', res?.error || '', false);
                                 }}
-                                className="px-1.5 py-0.5 rounded bg-[#2563EB] text-[10px] font-semibold"
+                                className="px-1.5 py-0.5 rounded bg-[#D8FF3D] text-[#071801] text-[10px] font-extrabold"
                               >
                                 OK
                               </button>
@@ -2190,12 +2217,12 @@ export function GameBarOverlay() {
                         }}
                         className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-medium transition ${FOCUS_RING} ${
                           plan.active
-                            ? 'bg-[#2563EB]/24 border-[#60A5FA] text-white'
-                            : 'bg-black/25 border-white/10 text-[#CBD5E1] hover:bg-white/10'
+                            ? 'bg-[#D8FF3D]/20 border-[#D8FF3D] text-white'
+                            : 'bg-black/25 border-white/10 text-[#DCEBD2] hover:bg-white/10'
                         }`}
                       >
                         <span className="truncate">{plan.name}</span>
-                        {plan.active && <span className="text-[10px] font-bold text-[#93C5FD]">AKTIF</span>}
+                        {plan.active && <span className="text-[10px] font-bold text-[#D8FF3D]">AKTIF</span>}
                       </button>
                     ))}
                   </div>
@@ -2218,7 +2245,7 @@ export function GameBarOverlay() {
                         const res = await window.api.gameBarSetDoNotDisturb(e.target.checked);
                         if (res?.ok) setSysSettings((p) => ({ ...p, dndEnabled: res.dndEnabled }));
                       }}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                   </label>
 
@@ -2234,7 +2261,7 @@ export function GameBarOverlay() {
                         const res = await window.api.gameBarSetWindowsGameMode(e.target.checked);
                         if (res?.ok) setSysSettings((p) => ({ ...p, gameModeEnabled: res.gameModeEnabled }));
                       }}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                   </label>
 
@@ -2344,7 +2371,7 @@ export function GameBarOverlay() {
                         });
                         if (updated) setState((p) => ({ ...p, settings: updated }));
                       }}
-                      className={`px-2.5 py-1.5 rounded-xl bg-[#121620] border border-white/15 text-xs ${FOCUS_RING}`}
+                      className={`px-2.5 py-1.5 rounded-xl bg-[#041000] border border-white/15 text-xs text-white ${FOCUS_RING}`}
                     >
                       <option value="0">Nonaktif</option>
                       <option value="30">Tiap 30 menit</option>
@@ -2378,7 +2405,7 @@ export function GameBarOverlay() {
                     value={notes.text || ''}
                     onChange={(e) => persistNotes({ ...notes, text: e.target.value })}
                     placeholder="Kode brankas, build, puzzle, atau progress quest..."
-                    className="w-full px-3 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] placeholder-[#64748B] focus:outline-none focus:border-[#60A5FA] resize-none"
+                    className="w-full px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white placeholder-[#DCEBD2]/45 focus:outline-none focus:border-[#D8FF3D] resize-none"
                   />
 
                   <div className="flex gap-1.5">
@@ -2398,7 +2425,7 @@ export function GameBarOverlay() {
                         }
                       }}
                       placeholder="Tambah checklist..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9]"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#041000] border border-white/12 text-xs text-white"
                     />
                     <button
                       type="button"
@@ -2411,7 +2438,7 @@ export function GameBarOverlay() {
                         setNewCheckText('');
                         persistNotes({ ...notes, checklist: nextList });
                       }}
-                      className={`px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-semibold text-white ${FOCUS_RING}`}
+                      className={`px-3 py-1.5 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] ${FOCUS_RING}`}
                     >
                       +
                     </button>
@@ -2496,23 +2523,23 @@ export function GameBarOverlay() {
             }}
           />
 
-          {/* Subtle Bottom Hint Bar */}
-          <footer className="px-3.5 py-2 border-t border-[#D8FF3D]/16 bg-[#041000]/72 flex items-center justify-between text-[10.5px] text-[#DCEBD2]/75 shrink-0">
+          {/* Bottom Hint & Hotkey Cheat-Sheet Bar */}
+          <footer className="px-3.5 py-2 border-t border-[#D8FF3D]/16 bg-[#041000]/82 flex items-center justify-between gap-2 text-[10px] text-[#DCEBD2]/75 shrink-0 flex-wrap">
             {focusZone === 'rail' ? (
               <span>
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">LB/RB</span> Ganti Halaman &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">A</span> Masuk &bull;{' '}
+                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">↑/↓ · LB/RB</span> Tab &bull;{' '}
+                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">A/→</span> Masuk &bull;{' '}
                 <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">B</span> Tutup
               </span>
             ) : (
               <span>
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">D-Pad</span> Navigasi &bull;{' '}
+                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">D-Pad 2D</span> Navigasi &bull;{' '}
                 <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">A</span> Pilih &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">B</span> Kembali
+                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">B</span> Rail
               </span>
             )}
-            <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">
-              GAME BAR v2
+            <span className="hidden md:inline font-mono text-[9.5px] text-[#DCEBD2]/55">
+              CTRL+SHIFT: [O] Bar · [A] AI · [T] Translate · [B] Lore · [M] Peta
             </span>
           </footer>
         </div>

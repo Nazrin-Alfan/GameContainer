@@ -12,6 +12,7 @@ export function InGameAiOverlay() {
   const [settings, setSettings] = useState({});
   const [games, setGames] = useState([]);
   const [consumedCapture, setConsumedCapture] = useState(null);
+  const [stealthIdle, setStealthIdle] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -24,6 +25,7 @@ export function InGameAiOverlay() {
       if (st) {
         setOverlayState(st);
         if (st.capture?.base64) setConsumedCapture(st.capture);
+        if (st.settings) setSettings(st.settings);
       }
       if (loadedSettings) setSettings(loadedSettings);
       if (Array.isArray(loadedGames)) setGames(loadedGames);
@@ -33,6 +35,8 @@ export function InGameAiOverlay() {
       if (!st) return;
       setOverlayState(st);
       if (st.capture?.base64) setConsumedCapture(st.capture);
+      if (st.settings) setSettings(st.settings);
+      setStealthIdle(false);
     });
     const unsubLib = window.api.onLibraryUpdated((payload) => {
       if (Array.isArray(payload?.games)) setGames(payload.games);
@@ -53,10 +57,32 @@ export function InGameAiOverlay() {
     };
   }, []);
 
+  // 6-second Stealth Auto-Fade for collapsed capsule when mode !== 'always'
+  useEffect(() => {
+    if (overlayState.expanded || settings.inGameCapsuleMode === 'always') {
+      setStealthIdle(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setStealthIdle(true);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [overlayState.expanded, settings.inGameCapsuleMode, stealthIdle]);
+
+  if (!overlayState.expanded && settings.inGameCapsuleMode === 'hidden') {
+    return null;
+  }
+
   if (!overlayState.expanded) {
+    const isAutoFade = settings.inGameCapsuleMode !== 'always';
     return (
       <div className="w-screen h-screen flex items-center justify-end p-1 select-none">
-        <div className="h-9 flex items-center gap-2 pl-3 pr-1.5 rounded-full bg-[#071801]/86 backdrop-blur-xl border-[1.5px] border-[#884CFA]/75 shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_16px_rgba(136,76,250,0.22)]">
+        <div
+          onMouseEnter={() => setStealthIdle(false)}
+          className={`h-9 flex items-center gap-2 pl-3 pr-1.5 rounded-full bg-[#071801]/88 backdrop-blur-xl border-[1.5px] border-[#884CFA]/75 shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_16px_rgba(136,76,250,0.22)] transition-opacity duration-500 ${
+            isAutoFade && stealthIdle ? 'opacity-30 hover:opacity-100' : 'opacity-100'
+          }`}
+        >
           <button
             type="button"
             onClick={() => window.api.overlaySetExpanded({ expanded: true, captureScreen: false })}

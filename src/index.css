@@ -41,7 +41,9 @@
 }
 
 @theme {
+  --color-bg-deep: #041000;
   --color-bg-canvas: #071801;
+  --color-bg-workbench: #061402;
   --color-bg-surface: #0D2405;
   --color-bg-elevated: #12340A;
   --color-bg-overlay: #173B0D;
@@ -58,12 +60,14 @@
   --color-accent-hover: #E4FF75;
   --color-accent-solid: #D8FF3D;
   --color-accent-purple: #884CFA;
+  --color-accent-cyan: #2FA8FF;
   --color-focus-ring: #D8FF3D;
   --color-cta-bg: #D8FF3D;
   --color-cta-fg: #071801;
 
   --color-status-running: #D8FF3D;
   --color-status-favorite: #FFB020;
+  --color-status-amber: #FFB020;
   --color-status-danger: #FF3B3B;
   --color-status-danger-solid: #DC2626;
 
@@ -126,6 +130,13 @@
   --font-tech: "SilkscreenBold", monospace;
   --font-terminal: "VT323", monospace;
 
+  --fs-kicker: 8px;
+  --fs-kicker-sm: 7px;
+  --fs-tech: 12px;
+  --fs-terminal: 16px;
+  --fs-body: 13px;
+  --fs-hero: 50px;
+
   transition:
     --amb-r 520ms cubic-bezier(0.2, 0.8, 0.2, 1),
     --amb-g 520ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -162,9 +173,15 @@
 }
 
 [data-mode="big-picture"] {
-  --shell-pad: 2.5rem;
+  --shell-pad: 2.25rem;
   --focus-ring-width: 3px;
-  font-size: 110%;
+  --fs-kicker: 11px;
+  --fs-kicker-sm: 10px;
+  --fs-tech: 15px;
+  --fs-terminal: 22px;
+  --fs-body: 16px;
+  --fs-hero: 64px;
+  font-size: 114%;
 }
 
 [data-suspended="true"] * {
@@ -183,11 +200,34 @@ body,
   user-select: none;
 }
 
-/* UNRENDERED v2 Signature Helpers */
+/* UNRENDERED v2.5 Signature Helpers */
 .unr-dot-matrix {
   background-color: var(--theme-bg);
   background-image: radial-gradient(rgba(216, 255, 61, 0.045) 1.25px, transparent 1.25px);
   background-size: 16px 16px;
+}
+
+.unr-bayer-dither {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.12'/%3E%3Crect x='4' y='4' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.10'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23884CFA' fill-opacity='0.12'/%3E%3Crect x='6' y='2' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.08'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+  pointer-events: none;
+}
+
+.unr-modal-panel {
+  position: relative;
+  background: rgba(7, 24, 1, 0.96);
+  border: 1.5px solid rgba(216, 255, 61, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+@keyframes dwellFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .unr-frame {

@@ -459,15 +459,19 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#121620] border border-white/14 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+      <div className="unr-modal-panel w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+        <span className="unr-corner unr-corner--tl" />
+        <span className="unr-corner unr-corner--tr" />
+        <span className="unr-corner unr-corner--bl" />
+        <span className="unr-corner unr-corner--br" />
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-          <h2 className="text-lg font-bold text-[#F3F5F9]">Pengaturan UNRENDERED LAUNCHER</h2>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
+          <h2 className="unr-tech text-sm text-white">PENGATURAN UNRENDERED LAUNCHER</h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#8B98B0] hover:text-[#F3F5F9] hover:bg-white/8"
+            className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-[#D8FF3D] hover:bg-white/8"
             aria-label="Tutup Pengaturan"
           >
             <CloseIcon className="w-4 h-4" />
@@ -490,8 +494,8 @@ export function SettingsModal({
               onClick={() => setTab(t.id)}
               className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition ${
                 tab === t.id
-                  ? 'border-[#60A5FA] text-[#F3F5F9]'
-                  : 'border-transparent text-[#8B98B0] hover:text-[#F3F5F9]'
+                  ? 'border-[#D8FF3D] text-white'
+                  : 'border-transparent text-[#DCEBD2]/65 hover:text-white'
               }`}
             >
               {t.label}
@@ -503,7 +507,7 @@ export function SettingsModal({
           {tab === 'general' && (
             <>
               <div>
-                <label className="block text-xs font-semibold text-[#A6B0C3] mb-2">
+                <label className="block text-xs font-semibold text-[#DCEBD2]/80 mb-2">
                   Perilaku Window Saat Game Berjalan
                 </label>
                 <div className="space-y-2">
@@ -528,8 +532,8 @@ export function SettingsModal({
                       key={opt.id}
                       className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
                         form.launchBehavior === opt.id
-                          ? 'bg-[#1A202E] border-[#60A5FA]'
-                          : 'bg-[#0B0D12]/60 border-white/10 hover:border-white/20'
+                          ? 'bg-[#12340A] border-[#D8FF3D]'
+                          : 'bg-[#041000]/60 border-white/10 hover:border-white/20'
                       }`}
                     >
                       <input
@@ -537,68 +541,69 @@ export function SettingsModal({
                         name="launchBehavior"
                         checked={form.launchBehavior === opt.id}
                         onChange={() => setForm((p) => ({ ...p, launchBehavior: opt.id }))}
-                        className="mt-1 accent-[#60A5FA]"
+                        className="mt-1 accent-[#D8FF3D]"
                       />
                       <div>
-                        <div className="text-sm font-medium text-[#F3F5F9]">{opt.title}</div>
-                        <div className="text-xs text-[#8B98B0]">{opt.desc}</div>
+                        <div className="text-sm font-medium text-white">{opt.title}</div>
+                        <div className="text-xs text-[#DCEBD2]/65">{opt.desc}</div>
                       </div>
                     </label>
                   ))}
                 </div>
               </div>
 
-              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                 <div>
-                  <div className="text-sm font-medium text-[#F3F5F9]">Masuk Big Picture otomatis saat Controller terhubung</div>
-                  <div className="text-xs text-[#8B98B0]">Anda tetap bisa toggle kapan saja lewat tombol View atau ikon Gamepad.</div>
+                  <div className="text-sm font-medium text-white">Masuk Big Picture otomatis saat Controller terhubung</div>
+                  <div className="text-xs text-[#DCEBD2]/65">Anda tetap bisa toggle kapan saja lewat tombol View atau ikon Gamepad.</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={Boolean(form.autoBigPictureOnGamepad)}
                   onChange={(e) => setForm((p) => ({ ...p, autoBigPictureOnGamepad: e.target.checked }))}
-                  className="w-4 h-4 accent-[#60A5FA]"
+                  className="w-4 h-4 accent-[#D8FF3D]"
                 />
               </label>
 
-              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                 <div>
-                  <div className="text-sm font-medium text-[#F3F5F9]">Efek Suara Navigasi UI (Konsol)</div>
-                  <div className="text-xs text-[#8B98B0]">Suara hover, konfirmasi, dan launch halus bergaya konsol.</div>
+                  <div className="text-sm font-medium text-white">Efek Suara Navigasi UI (Konsol)</div>
+                  <div className="text-xs text-[#DCEBD2]/65">Suara hover, konfirmasi, dan launch halus bergaya konsol.</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={form.uiSounds !== false}
                   onChange={(e) => setForm((p) => ({ ...p, uiSounds: e.target.checked }))}
-                  className="w-4 h-4 accent-[#60A5FA]"
+                  className="w-4 h-4 accent-[#D8FF3D]"
                 />
               </label>
 
-              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                 <div>
-                  <div className="text-sm font-medium text-[#F3F5F9]">Putar Otomatis Trailer Video HD (Steam)</div>
-                  <div className="text-xs text-[#8B98B0]">Memutar cuplikan trailer 1080p langsung di latar belakang saat game disorot.</div>
+                  <div className="text-sm font-medium text-white">Putar Otomatis Trailer Video HD (Steam)</div>
+                  <div className="text-xs text-[#DCEBD2]/65">Memutar cuplikan trailer 1080p langsung di latar belakang saat game disorot.</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={form.autoPlayTrailers !== false}
                   onChange={(e) => setForm((p) => ({ ...p, autoPlayTrailers: e.target.checked }))}
-                  className="w-4 h-4 accent-[#60A5FA]"
+                  className="w-4 h-4 accent-[#D8FF3D]"
                 />
               </label>
 
                 <div className="pt-2 border-t border-white/10 space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A6B0C3]">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80">
                     Tema Spasial &amp; Atmosfer Konsol
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {[
-                      { id: 'obsidian-ps5', name: 'Obsidian PS5', desc: 'Sutra aura gelap elegan' },
+                      { id: 'unrendered', name: 'UNRENDERED (Default)', desc: 'Phosphor emerald, lime #D8FF3D & ordered-dither' },
+                      { id: 'obsidian-ps5', name: 'UNRENDERED Obsidian', desc: 'Sutra aura gelap elegan' },
                       { id: 'cyber-deck', name: 'Neon Cyber Deck', desc: 'Grid perspektif & cyan' },
-                      { id: 'frosted-glass', name: 'Frosted Spatial', desc: 'Kaca buram bercahaya' },
+                      { id: 'frosted-glass', name: 'Frosted Emerald', desc: 'Kaca buram bercahaya' },
                     ].map((preset) => {
-                      const active = (form.themePreset || 'obsidian-ps5') === preset.id;
+                      const active = (form.themePreset || 'unrendered') === preset.id;
                       return (
                         <button
                           key={preset.id}
@@ -606,52 +611,68 @@ export function SettingsModal({
                           onClick={() => setForm((p) => ({ ...p, themePreset: preset.id }))}
                           className={`p-3 rounded-xl border text-left transition ${
                             active
-                              ? 'bg-[#1A202E] border-[#60A5FA]'
-                              : 'bg-[#0B0D12]/60 border-white/10 hover:border-white/20'
+                              ? 'bg-[#12340A] border-[#D8FF3D]'
+                              : 'bg-[#041000]/65 border-white/10 hover:border-[#D8FF3D]/45'
                           }`}
                         >
-                          <div className="text-xs font-bold text-[#F3F5F9]">{preset.name}</div>
-                          <div className="text-[11px] text-[#8B98B0] mt-0.5">{preset.desc}</div>
+                          <div className="text-xs font-bold text-white">{preset.name}</div>
+                          <div className="text-[11px] text-[#DCEBD2]/70 mt-0.5">{preset.desc}</div>
                         </button>
                       );
                     })}
                   </div>
 
-                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/65 border border-white/10">
                     <div>
-                      <div className="text-sm font-medium text-[#F3F5F9]">Ambient Soundscape Konsol</div>
-                      <div className="text-xs text-[#8B98B0]">Musik latar lembut yang otomatis mengecil saat trailer berbunyi atau game berjalan.</div>
+                      <div className="text-sm font-medium text-white">Mode Kapsul AI In-Game (188×44)</div>
+                      <div className="text-xs text-[#DCEBD2]/65">Atur kapan kapsul AI melayang di pojok kanan atas saat game offline berjalan.</div>
+                    </div>
+                    <select
+                      value={form.inGameCapsuleMode || 'stealth'}
+                      onChange={(e) => setForm((p) => ({ ...p, inGameCapsuleMode: e.target.value }))}
+                      className="px-3 py-1.5 rounded-lg bg-[#0D2405] border border-[#D8FF3D]/35 text-xs font-semibold text-white"
+                    >
+                      <option value="stealth">Auto-Fade Stealth (6 dtk)</option>
+                      <option value="always">Selalu Tampil</option>
+                      <option value="hidden">Sembunyikan (Buka via Hotkey)</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
+                    <div>
+                      <div className="text-sm font-medium text-white">Ambient Soundscape Konsol</div>
+                      <div className="text-xs text-[#DCEBD2]/65">Musik latar lembut yang otomatis mengecil saat trailer berbunyi atau game berjalan.</div>
                     </div>
                     <input
                       type="checkbox"
                       checked={form.ambientSoundscape !== false}
                       onChange={(e) => setForm((p) => ({ ...p, ambientSoundscape: e.target.checked }))}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                   </label>
 
-                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                     <div>
-                      <div className="text-sm font-medium text-[#F3F5F9]">Getaran Haptics Controller (Dual-Rumble)</div>
-                      <div className="text-xs text-[#8B98B0]">Memberi feedback getaran lembut saat navigasi dan launch game.</div>
+                      <div className="text-sm font-medium text-white">Getaran Haptics Controller (Dual-Rumble)</div>
+                      <div className="text-xs text-[#DCEBD2]/65">Memberi feedback getaran lembut saat navigasi dan launch game.</div>
                     </div>
                     <input
                       type="checkbox"
                       checked={form.gamepadHaptics !== false}
                       onChange={(e) => setForm((p) => ({ ...p, gamepadHaptics: e.target.checked }))}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                   </label>
 
-                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10">
+                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10">
                     <div>
-                      <div className="text-sm font-medium text-[#F3F5F9]">Attract Mode / Screensaver Idle</div>
-                      <div className="text-xs text-[#8B98B0]">Menampilkan showcase trailer otomatis saat launcher diam.</div>
+                      <div className="text-sm font-medium text-white">Attract Mode / Screensaver Idle</div>
+                      <div className="text-xs text-[#DCEBD2]/65">Menampilkan showcase trailer otomatis saat launcher diam.</div>
                     </div>
                     <select
                       value={String(form.attractModeMinutes ?? 2)}
                       onChange={(e) => setForm((p) => ({ ...p, attractModeMinutes: Number(e.target.value) }))}
-                      className="px-3 py-1.5 rounded-lg bg-[#121620] border border-white/15 text-xs font-semibold text-[#F3F5F9]"
+                      className="px-3 py-1.5 rounded-lg bg-[#0D2405] border border-white/15 text-xs font-semibold text-white"
                     >
                       <option value="0">Nonaktif</option>
                       <option value="1">1 menit</option>
@@ -662,56 +683,56 @@ export function SettingsModal({
                 </div>
 
                 <div className="pt-2 border-t border-white/10 space-y-2.5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A6B0C3]">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80">
                     Startup &amp; Background (System Tray + Controller)
                   </div>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium text-[#F3F5F9]">Jalankan otomatis saat Windows menyala</div>
-                    <div className="text-xs text-[#8B98B0]">Mulai langsung di belakang layar (System Tray) tanpa mengganggu desktop saat booting.</div>
+                    <div className="text-sm font-medium text-white">Jalankan otomatis saat Windows menyala</div>
+                    <div className="text-xs text-[#DCEBD2]/65">Mulai langsung di belakang layar (System Tray) tanpa mengganggu desktop saat booting.</div>
                   </div>
                   <input
                     type="checkbox"
                     checked={form.launchOnStartup !== false}
                     onChange={(e) => setForm((p) => ({ ...p, launchOnStartup: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA]"
+                    className="w-4 h-4 accent-[#D8FF3D]"
                   />
                 </label>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium text-[#F3F5F9]">Tetap aktif di System Tray saat window ditutup</div>
-                    <div className="text-xs text-[#8B98B0]">Menekan tombol silang (X) menyembunyikan launcher ke System Tray alih-alih menutupnya.</div>
+                    <div className="text-sm font-medium text-white">Tetap aktif di System Tray saat window ditutup</div>
+                    <div className="text-xs text-[#DCEBD2]/65">Menekan tombol silang (X) menyembunyikan launcher ke System Tray alih-alih menutupnya.</div>
                   </div>
                   <input
                     type="checkbox"
                     checked={form.runInBackground !== false}
                     onChange={(e) => setForm((p) => ({ ...p, runInBackground: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA]"
+                    className="w-4 h-4 accent-[#D8FF3D]"
                   />
                 </label>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                   <div className="pr-3">
-                    <div className="text-sm font-medium text-[#F3F5F9]">Bangunkan launcher dengan tombol Home / Guide Controller</div>
-                    <div className="text-xs text-[#8B98B0]">
-                      Mendukung tombol Xbox Guide, PS (DualSense/DS4), &amp; Switch Home kapan saja (alternatif keyboard: <code className="text-[#7AB0FF]">Ctrl+Shift+G</code>). Prioritas terhadap Xbox Game Bar dapat diatur otomatis di bawah.
+                    <div className="text-sm font-medium text-white">Bangunkan launcher dengan tombol Home / Guide Controller</div>
+                    <div className="text-xs text-[#DCEBD2]/65">
+                      Mendukung tombol Xbox Guide, PS (DualSense/DS4), &amp; Switch Home kapan saja (alternatif keyboard: <code className="text-[#D8FF3D]">Ctrl+Shift+G</code>). Prioritas terhadap Xbox Game Bar dapat diatur otomatis di bawah.
                     </div>
                   </div>
                   <input
                     type="checkbox"
                     checked={form.controllerHomeWake !== false}
                     onChange={(e) => setForm((p) => ({ ...p, controllerHomeWake: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA] shrink-0"
+                    className="w-4 h-4 accent-[#D8FF3D] shrink-0"
                   />
                 </label>
 
-                <div className="p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 space-y-2.5">
+                <div className="p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-[#F3F5F9]">
+                        <span className="text-sm font-medium text-white">
                           Prioritas Tombol Home atas Xbox Game Bar
                         </span>
                         {gameBarStatus?.supported && (
@@ -728,8 +749,8 @@ export function SettingsModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#8B98B0]">
-                        Menggunakan pengaturan resmi Windows (<code className="text-[#7AB0FF]">UseNexusForGameBarEnabled</code>, tanpa hak admin) agar tombol Home controller tidak membuka Xbox Game Bar. Pintasan keyboard <code className="text-[#7AB0FF]">Win+G</code> tetap berfungsi normal.
+                      <p className="text-xs text-[#DCEBD2]/65">
+                        Menggunakan pengaturan resmi Windows (<code className="text-[#D8FF3D]">UseNexusForGameBarEnabled</code>, tanpa hak admin) agar tombol Home controller tidak membuka Xbox Game Bar. Pintasan keyboard <code className="text-[#D8FF3D]">Win+G</code> tetap berfungsi normal.
                       </p>
                     </div>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer shrink-0 pt-0.5">
@@ -737,7 +758,7 @@ export function SettingsModal({
                         type="checkbox"
                         checked={form.suppressXboxGameBarHome !== false}
                         onChange={(e) => setForm((p) => ({ ...p, suppressXboxGameBarHome: e.target.checked }))}
-                        className="w-4 h-4 accent-[#60A5FA]"
+                        className="w-4 h-4 accent-[#D8FF3D]"
                       />
                     </label>
                   </div>
@@ -747,7 +768,7 @@ export function SettingsModal({
                       type="button"
                       disabled={gameBarBusy}
                       onClick={() => handleToggleGameBarPriority(true)}
-                      className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-[11px] font-semibold text-white transition"
+                      className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] disabled:opacity-50 text-[11px] font-extrabold text-[#071801] transition"
                     >
                       {gameBarBusy ? 'Menerapkan...' : 'Nonaktifkan Game Bar di Tombol Home'}
                     </button>
@@ -755,14 +776,14 @@ export function SettingsModal({
                       type="button"
                       disabled={gameBarBusy}
                       onClick={() => handleToggleGameBarPriority(false)}
-                      className="px-3 py-1.5 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 disabled:opacity-50 text-[11px] font-semibold text-[#CBD5E1] transition"
+                      className="px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/12 disabled:opacity-50 text-[11px] font-semibold text-[#CBD5E1] transition"
                     >
                       Kembalikan ke Xbox Game Bar
                     </button>
                     <button
                       type="button"
                       onClick={() => window.api.openWindowsGameBarSettings()}
-                      className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 border border-white/12 text-[11px] font-medium text-[#93C5FD] transition"
+                      className="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 border border-white/12 text-[11px] font-medium text-[#D8FF3D] transition"
                     >
                       Buka Windows Game Bar Settings
                     </button>
@@ -781,39 +802,39 @@ export function SettingsModal({
                   )}
                 </div>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium text-[#F3F5F9]">Langsung buka Mode Konsol saat tombol Home ditekan</div>
-                    <div className="text-xs text-[#8B98B0]">Otomatis masuk ke tampilan Big Picture fullscreen saat dibangunkan controller.</div>
+                    <div className="text-sm font-medium text-white">Langsung buka Mode Konsol saat tombol Home ditekan</div>
+                    <div className="text-xs text-[#DCEBD2]/65">Otomatis masuk ke tampilan Big Picture fullscreen saat dibangunkan controller.</div>
                   </div>
                   <input
                     type="checkbox"
                     checked={form.openBigPictureOnHome !== false}
                     onChange={(e) => setForm((p) => ({ ...p, openBigPictureOnHome: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA]"
+                    className="w-4 h-4 accent-[#D8FF3D]"
                   />
                 </label>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10 cursor-pointer">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                   <div>
-                    <div className="text-sm font-medium text-[#F3F5F9]">Buka Game Bar Overlay saat Game Berjalan</div>
-                    <div className="text-xs text-[#8B98B0]">Saat ada game aktif, menekan tombol Home controller membuka overlay Game Bar di atas game alih-alih menarik window utama.</div>
+                    <div className="text-sm font-medium text-white">Buka Game Bar Overlay saat Game Berjalan</div>
+                    <div className="text-xs text-[#DCEBD2]/65">Saat ada game aktif, menekan tombol Home controller membuka overlay Game Bar di atas game alih-alih menarik window utama.</div>
                   </div>
                   <input
                     type="checkbox"
                     checked={form.homeOpensGameBarInGame !== false}
                     onChange={(e) => setForm((p) => ({ ...p, homeOpensGameBarInGame: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA]"
+                    className="w-4 h-4 accent-[#D8FF3D]"
                   />
                 </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10">
-                    <div className="text-xs font-semibold text-[#F3F5F9] mb-1">Durasi Instant Replay</div>
+                  <div className="p-3.5 rounded-xl bg-[#041000]/60 border border-white/10">
+                    <div className="text-xs font-semibold text-white mb-1">Durasi Instant Replay</div>
                     <select
                       value={String(form.replayDurationSec || 30)}
                       onChange={(e) => setForm((p) => ({ ...p, replayDurationSec: Number(e.target.value) }))}
-                      className="w-full px-3 py-1.5 rounded-lg bg-[#121620] border border-white/15 text-xs font-semibold text-[#F3F5F9]"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[#0D2405] border border-white/15 text-xs font-semibold text-white"
                     >
                       <option value="30">30 detik terakhir</option>
                       <option value="60">60 detik terakhir</option>
@@ -821,12 +842,12 @@ export function SettingsModal({
                     </select>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#0B0D12]/60 border border-white/10">
-                    <div className="text-xs font-semibold text-[#F3F5F9] mb-1">Pengingat Istirahat Sesi</div>
+                  <div className="p-3.5 rounded-xl bg-[#041000]/60 border border-white/10">
+                    <div className="text-xs font-semibold text-white mb-1">Pengingat Istirahat Sesi</div>
                     <select
                       value={String(form.breakReminderMinutes || 0)}
                       onChange={(e) => setForm((p) => ({ ...p, breakReminderMinutes: Number(e.target.value) }))}
-                      className="w-full px-3 py-1.5 rounded-lg bg-[#121620] border border-white/15 text-xs font-semibold text-[#F3F5F9]"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[#0D2405] border border-white/15 text-xs font-semibold text-white"
                     >
                       <option value="0">Nonaktif</option>
                       <option value="30">Setiap 30 menit</option>
@@ -838,19 +859,19 @@ export function SettingsModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#A6B0C3] mb-1.5">Folder Captures Screenshot &amp; Rekaman (Opsional)</label>
+                  <label className="block text-xs font-semibold text-[#DCEBD2]/80 mb-1.5">Folder Captures Screenshot &amp; Rekaman (Opsional)</label>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={form.capturesFolder || ''}
                       onChange={(e) => setForm((p) => ({ ...p, capturesFolder: e.target.value }))}
                       placeholder="Default: Videos\\GameContainer Captures"
-                      className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] font-mono"
+                      className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white font-mono"
                     />
                     <button
                       type="button"
                       onClick={() => handlePickFolder('capturesFolder')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-medium text-[#F3F5F9]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
                     >
                       <FolderIcon className="w-4 h-4" />
                       Pilih
@@ -870,19 +891,19 @@ export function SettingsModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#A6B0C3] mb-1.5">Folder Scan Default (Opsional)</label>
+                <label className="block text-xs font-semibold text-[#DCEBD2]/80 mb-1.5">Folder Scan Default (Opsional)</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={form.defaultScanFolder || ''}
                     onChange={(e) => setForm((p) => ({ ...p, defaultScanFolder: e.target.value }))}
                     placeholder="Contoh: D:\Games"
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] font-mono"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => handlePickFolder('defaultScanFolder')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-medium text-[#F3F5F9]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
                   >
                     <FolderIcon className="w-4 h-4" />
                     Pilih
@@ -891,19 +912,19 @@ export function SettingsModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#A6B0C3] mb-1.5">Folder Download Default (Opsional)</label>
+                <label className="block text-xs font-semibold text-[#DCEBD2]/80 mb-1.5">Folder Download Default (Opsional)</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={form.defaultDownloadFolder || ''}
                     onChange={(e) => setForm((p) => ({ ...p, defaultDownloadFolder: e.target.value }))}
                     placeholder="Contoh: D:\Game Downloads"
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] font-mono"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => handlePickFolder('defaultDownloadFolder')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-medium text-[#F3F5F9]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
                   >
                     <FolderIcon className="w-4 h-4" />
                     Pilih
@@ -916,7 +937,7 @@ export function SettingsModal({
           {tab === 'library' && (
             <div className="space-y-6">
               <div>
-                <label className="block text-xs font-semibold text-[#A6B0C3] mb-1.5">
+                <label className="block text-xs font-semibold text-[#DCEBD2]/80 mb-1.5">
                   Path Instalasi Steam Custom (Kosongkan untuk deteksi otomatis)
                 </label>
                 <div className="flex gap-2">
@@ -925,12 +946,12 @@ export function SettingsModal({
                     value={form.steamPath || ''}
                     onChange={(e) => setForm((p) => ({ ...p, steamPath: e.target.value }))}
                     placeholder="C:\Program Files (x86)\Steam"
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] font-mono"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => handlePickFolder('steamPath')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-medium text-[#F3F5F9]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
                   >
                     <FolderIcon className="w-4 h-4" />
                     Pilih
@@ -939,13 +960,13 @@ export function SettingsModal({
               </div>
 
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#A6B0C3] mb-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80 mb-2.5">
                   Auto-Import Launcher PC
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {[
                     { key: 'steam', label: 'Steam', busyLabel: 'Mengimpor Steam...', fn: onImportSteam, cls: 'border-[#66C0F4]/35 text-[#66C0F4]' },
-                    { key: 'epic', label: 'Epic Games', busyLabel: 'Mengimpor Epic...', fn: onImportEpic, cls: 'border-white/20 text-[#F3F5F9]' },
+                    { key: 'epic', label: 'Epic Games', busyLabel: 'Mengimpor Epic...', fn: onImportEpic, cls: 'border-white/20 text-white' },
                     { key: 'riot', label: 'Riot Games', busyLabel: 'Mengimpor Riot...', fn: onImportRiot, cls: 'border-[#F87171]/35 text-[#FCA5A5]' },
                     { key: 'rockstar', label: 'Rockstar Games', busyLabel: 'Mengimpor Rockstar...', fn: onImportRockstar, cls: 'border-[#FBBF24]/35 text-[#FDE68A]' },
                     { key: 'ubisoft', label: 'Ubisoft Connect', busyLabel: 'Mengimpor Ubisoft...', fn: onImportUbisoft, cls: 'border-[#38BDF8]/35 text-[#7DD3FC]' },
@@ -956,14 +977,14 @@ export function SettingsModal({
                       type="button"
                       disabled={Boolean(busyAction) || !item.fn}
                       onClick={() => item.fn && runImporter(item.key, item.fn)}
-                      className={`flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border text-xs font-semibold transition disabled:opacity-60 ${item.cls}`}
+                      className={`flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border text-xs font-semibold transition disabled:opacity-60 ${item.cls}`}
                     >
                       <RefreshIcon className={`w-3.5 h-3.5 shrink-0 ${busyAction === item.key ? 'animate-spin' : ''}`} />
                       <span className="truncate">{busyAction === item.key ? item.busyLabel : item.label}</span>
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-[#8B98B0] mt-2">
+                <p className="text-[11px] text-[#DCEBD2]/65 mt-2">
                   Steam, Epic, Riot (VALORANT/LoL), Rockstar, Ubisoft Connect, &amp; GOG otomatis mendeteksi game terinstal lengkap dengan cover &amp; pelacakan proses game asli.
                 </p>
               </div>
@@ -971,10 +992,10 @@ export function SettingsModal({
               {/* Emulator & ROM Manager */}
               <div className="pt-4 border-t border-white/10 space-y-3">
                 <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#A6B0C3]">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80">
                     Emulator &amp; ROM Manager
                   </h3>
-                  <p className="text-[11px] text-[#8B98B0] mt-0.5">
+                  <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
                     Pilih preset emulator di bawah, atur lokasi `.exe` emulator &amp; folder ROM, lalu klik Scan ROMs.
                   </p>
                 </div>
@@ -985,7 +1006,7 @@ export function SettingsModal({
                       key={preset.name}
                       type="button"
                       onClick={() => addEmulatorPreset(preset)}
-                      className="px-2.5 py-1 rounded-lg bg-[#0B0D12] hover:bg-[#1A202E] border border-white/12 text-[11px] font-semibold text-[#7AB0FF] transition"
+                      className="px-2.5 py-1 rounded-lg bg-[#041000] hover:bg-[#12340A] border border-white/12 text-[11px] font-semibold text-[#D8FF3D] transition"
                     >
                       + {preset.name}
                     </button>
@@ -993,7 +1014,7 @@ export function SettingsModal({
                 </div>
 
                 {(form.emulators || []).length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#0B0D12]/60 border border-dashed border-white/12 text-center text-xs text-[#8B98B0]">
+                  <div className="p-4 rounded-xl bg-[#041000]/60 border border-dashed border-white/12 text-center text-xs text-[#DCEBD2]/65">
                     Belum ada profil emulator. Klik salah satu preset di atas untuk menambahkan.
                   </div>
                 ) : (
@@ -1001,7 +1022,7 @@ export function SettingsModal({
                     {(form.emulators || []).map((emu) => (
                       <div
                         key={emu.id}
-                        className="p-3.5 rounded-xl bg-[#0B0D12]/80 border border-white/12 space-y-2.5"
+                        className="p-3.5 rounded-xl bg-[#041000]/80 border border-white/12 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <input
@@ -1009,13 +1030,13 @@ export function SettingsModal({
                             value={emu.name}
                             onChange={(e) => updateEmulator(emu.id, { name: e.target.value })}
                             placeholder="Nama Emulator (mis. PCSX2)"
-                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#121620] border border-white/10 text-xs font-semibold text-[#F3F5F9]"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0D2405] border border-white/10 text-xs font-semibold text-white"
                           />
                           <button
                             type="button"
                             disabled={Boolean(busyAction) || !emu.executablePath || !emu.romsFolder}
                             onClick={() => handleScanEmulatorProfile(emu)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-[11px] font-semibold text-white transition"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] disabled:opacity-50 text-[11px] font-extrabold text-[#071801] transition"
                           >
                             <RefreshIcon className={`w-3 h-3 ${busyAction === `emu-${emu.id}` ? 'animate-spin' : ''}`} />
                             Scan ROMs
@@ -1036,12 +1057,12 @@ export function SettingsModal({
                               value={emu.executablePath}
                               onChange={(e) => updateEmulator(emu.id, { executablePath: e.target.value })}
                               placeholder="Path .exe emulator..."
-                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#121620] border border-white/10 text-[11px] font-mono text-[#F3F5F9]"
+                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0D2405] border border-white/10 text-[11px] font-mono text-white"
                             />
                             <button
                               type="button"
                               onClick={() => handlePickEmulatorExe(emu.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-[11px] font-semibold text-[#F3F5F9] shrink-0"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-[11px] font-semibold text-white shrink-0"
                             >
                               .exe
                             </button>
@@ -1053,12 +1074,12 @@ export function SettingsModal({
                               value={emu.romsFolder}
                               onChange={(e) => updateEmulator(emu.id, { romsFolder: e.target.value })}
                               placeholder="Folder ROM game..."
-                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#121620] border border-white/10 text-[11px] font-mono text-[#F3F5F9]"
+                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0D2405] border border-white/10 text-[11px] font-mono text-white"
                             />
                             <button
                               type="button"
                               onClick={() => handlePickEmulatorRoms(emu.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-[11px] font-semibold text-[#F3F5F9] shrink-0"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-[11px] font-semibold text-white shrink-0"
                             >
                               Folder
                             </button>
@@ -1067,25 +1088,25 @@ export function SettingsModal({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[10px] text-[#8B98B0] mb-0.5">
-                              Args Template (<code className="text-[#7AB0FF]">{'{rom}'}</code> = path ROM)
+                            <label className="block text-[10px] text-[#DCEBD2]/65 mb-0.5">
+                              Args Template (<code className="text-[#D8FF3D]">{'{rom}'}</code> = path ROM)
                             </label>
                             <input
                               type="text"
                               value={emu.argsTemplate}
                               onChange={(e) => updateEmulator(emu.id, { argsTemplate: e.target.value })}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#121620] border border-white/10 text-[11px] font-mono text-[#F3F5F9]"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D2405] border border-white/10 text-[11px] font-mono text-white"
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-[#8B98B0] mb-0.5">
+                            <label className="block text-[10px] text-[#DCEBD2]/65 mb-0.5">
                               Ekstensi File ROM (pisah koma)
                             </label>
                             <input
                               type="text"
                               value={emu.extensions}
                               onChange={(e) => updateEmulator(emu.id, { extensions: e.target.value })}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#121620] border border-white/10 text-[11px] font-mono text-[#F3F5F9]"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D2405] border border-white/10 text-[11px] font-mono text-white"
                             />
                           </div>
                         </div>
@@ -1101,18 +1122,18 @@ export function SettingsModal({
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-[#F3F5F9] flex items-center gap-1.5">
-                    <SparklesIcon className="w-3.5 h-3.5 text-[#60A5FA]" />
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <SparklesIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
                     Provider &amp; Endpoint AI Companion
                   </div>
-                  <p className="text-[11px] text-[#8B98B0] mt-0.5">
+                  <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
                     Pilih preset provider atau isi URL API custom apa pun. Key disimpan lokal &amp; terenkripsi Windows DPAPI.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowKeys((s) => !s)}
-                  className="text-xs font-semibold text-[#5B9BFF] hover:text-[#7AB0FF] shrink-0"
+                  className="text-xs font-semibold text-[#D8FF3D] hover:text-[#E4FF75] shrink-0"
                 >
                   {showKeys ? 'Sembunyikan Key' : 'Tampilkan Key'}
                 </button>
@@ -1129,12 +1150,12 @@ export function SettingsModal({
                       onClick={() => handleSelectAiPreset(preset)}
                       className={`p-2.5 rounded-xl border text-left transition ${
                         active
-                          ? 'bg-[#1A202E] border-[#60A5FA]'
-                          : 'bg-[#0B0D12]/70 border-white/10 hover:border-white/25'
+                          ? 'bg-[#12340A] border-[#D8FF3D]'
+                          : 'bg-[#041000]/70 border-white/10 hover:border-white/25'
                       }`}
                     >
-                      <div className="text-xs font-bold text-[#F3F5F9] truncate">{preset.label}</div>
-                      <div className="text-[10px] text-[#8B98B0] truncate mt-0.5">{preset.note}</div>
+                      <div className="text-xs font-bold text-white truncate">{preset.label}</div>
+                      <div className="text-[10px] text-[#DCEBD2]/65 truncate mt-0.5">{preset.note}</div>
                     </button>
                   );
                 })}
@@ -1143,7 +1164,7 @@ export function SettingsModal({
               {/* Protocol + Base URL / ACP Config */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Protokol API</label>
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Protokol API</label>
                   <select
                     value={form.aiProtocol || 'gemini'}
                     onChange={(e) => {
@@ -1151,7 +1172,7 @@ export function SettingsModal({
                       setAiModels([]);
                       setForm((p) => ({ ...p, aiProtocol: e.target.value }));
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                   >
                     <option value="acp">Agent Client Protocol (ACP — agy acp / stdio)</option>
                     <option value="gemini">Google Gemini</option>
@@ -1163,13 +1184,13 @@ export function SettingsModal({
 
                 {form.aiProtocol === 'acp' ? (
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
+                    <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
                       Kebijakan Izin Tool ACP
                     </label>
                     <select
                       value={form.aiAcpPermissionMode || 'ask'}
                       onChange={(e) => setForm((p) => ({ ...p, aiAcpPermissionMode: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     >
                       <option value="auto-allow">Auto-Izinkan Semua Tool (Direkomendasikan saat Bermain — Tanpa Popup Allow)</option>
                       <option value="read-only">Izinkan Read-Only Otomatis, Tanya untuk Edit/Eksekusi</option>
@@ -1179,7 +1200,7 @@ export function SettingsModal({
                   </div>
                 ) : (
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">API Base URL (Bisa Custom)</label>
+                    <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">API Base URL (Bisa Custom)</label>
                     <input
                       type="text"
                       value={form.aiBaseUrl || ''}
@@ -1188,7 +1209,7 @@ export function SettingsModal({
                         setForm((p) => ({ ...p, aiBaseUrl: e.target.value }));
                       }}
                       placeholder="https://api.openai.com/v1 atau http://127.0.0.1:11434"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                 )}
@@ -1196,18 +1217,18 @@ export function SettingsModal({
 
               {form.aiProtocol === 'acp' ? (
                 <>
-                  <div className="p-3.5 rounded-xl bg-[#60A5FA]/8 border border-[#60A5FA]/25 text-[11px] text-[#CBD5E1] space-y-1">
-                    <div className="font-semibold text-[#93C5FD]">
-                      Integrasi Resmi Antigravity ACP (<code className="text-[#F3F5F9]">agy acp</code>)
+                  <div className="p-3.5 rounded-xl bg-[#D8FF3D]/10 border border-[#D8FF3D]/25 text-[11px] text-[#CBD5E1] space-y-1">
+                    <div className="font-semibold text-[#D8FF3D]">
+                      Integrasi Resmi Antigravity ACP (<code className="text-white">agy acp</code>)
                     </div>
                     <p className="text-[#94A3B8] leading-relaxed">
-                      UNRENDERED LAUNCHER menjalankan <code className="text-[#7AB0FF]">agy acp</code> langsung melalui JSON-RPC over stdio sesuai standar Agent Client Protocol — tanpa API key dan tanpa menyentuh file token lokal.
+                      UNRENDERED LAUNCHER menjalankan <code className="text-[#D8FF3D]">agy acp</code> langsung melalui JSON-RPC over stdio sesuai standar Agent Client Protocol — tanpa API key dan tanpa menyentuh file token lokal.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
+                      <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
                         Perintah CLI ACP
                       </label>
                       <div className="flex gap-2">
@@ -1219,12 +1240,12 @@ export function SettingsModal({
                             setForm((p) => ({ ...p, aiAcpCommand: e.target.value }));
                           }}
                           placeholder="agy atau C:\Users\...\agy.exe"
-                          className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                          className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                         />
                         <button
                           type="button"
                           onClick={handlePickAcpCommand}
-                          className="px-3 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-semibold text-[#F3F5F9] shrink-0"
+                          className="px-3 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-white shrink-0"
                         >
                           Pilih .exe
                         </button>
@@ -1232,7 +1253,7 @@ export function SettingsModal({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Argumen ACP</label>
+                      <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Argumen ACP</label>
                       <input
                         type="text"
                         value={form.aiAcpArgs ?? 'acp'}
@@ -1241,21 +1262,21 @@ export function SettingsModal({
                           setForm((p) => ({ ...p, aiAcpArgs: e.target.value }));
                         }}
                         placeholder="acp"
-                        className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                       />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-medium text-[#A6B0C3]">
+                      <label className="text-xs font-medium text-[#DCEBD2]/80">
                         Nama Model (Opsional — kosongkan untuk default Antigravity)
                       </label>
                       <button
                         type="button"
                         onClick={handleListAiModels}
                         disabled={loadingModels}
-                        className="text-[11px] font-semibold text-[#5B9BFF] hover:text-[#7AB0FF] disabled:opacity-50"
+                        className="text-[11px] font-semibold text-[#D8FF3D] hover:text-[#E4FF75] disabled:opacity-50"
                       >
                         {loadingModels ? 'Memuat...' : 'Deteksi Model'}
                       </button>
@@ -1265,12 +1286,12 @@ export function SettingsModal({
                       value={form.aiModel || ''}
                       onChange={(e) => setForm((p) => ({ ...p, aiModel: e.target.value.trim() }))}
                       placeholder="Kosongkan untuk default, atau klik Deteksi Model"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
 
                   {aiModels.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#0B0D12] border border-white/10 max-h-28 overflow-y-auto">
+                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#041000] border border-white/10 max-h-28 overflow-y-auto">
                       {aiModels.map((m) => (
                         <button
                           key={m}
@@ -1278,8 +1299,8 @@ export function SettingsModal({
                           onClick={() => setForm((p) => ({ ...p, aiModel: m }))}
                           className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition ${
                             form.aiModel === m
-                              ? 'bg-[#2563EB] text-white'
-                              : 'bg-white/6 text-[#A6B0C3] hover:text-white'
+                              ? 'bg-[#D8FF3D] text-[#071801] text-white'
+                              : 'bg-white/6 text-[#DCEBD2]/80 hover:text-white'
                           }`}
                         >
                           {m}
@@ -1293,7 +1314,7 @@ export function SettingsModal({
                   {/* API Key & Model */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
+                      <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
                         API Key {(form.aiProtocol === 'ollama' || form.aiProvider === 'lmstudio') && '(Opsional untuk Lokal)'}
                       </label>
                       <input
@@ -1306,18 +1327,18 @@ export function SettingsModal({
                         placeholder={
                           AI_PRESETS.find((x) => x.id === form.aiProvider)?.keyPlaceholder || 'Masukkan API key...'
                         }
-                        className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                       />
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-xs font-medium text-[#A6B0C3]">Nama Model</label>
+                        <label className="text-xs font-medium text-[#DCEBD2]/80">Nama Model</label>
                         <button
                           type="button"
                           onClick={handleListAiModels}
                           disabled={loadingModels}
-                          className="text-[11px] font-semibold text-[#5B9BFF] hover:text-[#7AB0FF] disabled:opacity-50"
+                          className="text-[11px] font-semibold text-[#D8FF3D] hover:text-[#E4FF75] disabled:opacity-50"
                         >
                           {loadingModels ? 'Memuat...' : 'Deteksi Model'}
                         </button>
@@ -1327,13 +1348,13 @@ export function SettingsModal({
                         value={form.aiModel || ''}
                         onChange={(e) => setForm((p) => ({ ...p, aiModel: e.target.value.trim() }))}
                         placeholder="gemini-2.5-flash / gpt-4o-mini / qwen2.5:7b"
-                        className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                       />
                     </div>
                   </div>
 
                   {aiModels.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#0B0D12] border border-white/10 max-h-28 overflow-y-auto">
+                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#041000] border border-white/10 max-h-28 overflow-y-auto">
                       {aiModels.map((m) => (
                         <button
                           key={m}
@@ -1341,8 +1362,8 @@ export function SettingsModal({
                           onClick={() => setForm((p) => ({ ...p, aiModel: m }))}
                           className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition ${
                             form.aiModel === m
-                              ? 'bg-[#2563EB] text-white'
-                              : 'bg-white/6 text-[#A6B0C3] hover:text-white'
+                              ? 'bg-[#D8FF3D] text-[#071801] text-white'
+                              : 'bg-white/6 text-[#DCEBD2]/80 hover:text-white'
                           }`}
                         >
                           {m}
@@ -1352,7 +1373,7 @@ export function SettingsModal({
                   )}
 
                   <div>
-                    <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
+                    <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
                       Custom HTTP Headers (Opsional JSON — untuk endpoint proxy/custom)
                     </label>
                     <input
@@ -1360,42 +1381,42 @@ export function SettingsModal({
                       value={form.aiCustomHeaders || ''}
                       onChange={(e) => setForm((p) => ({ ...p, aiCustomHeaders: e.target.value }))}
                       placeholder='{"HTTP-Referer": "https://gamecontainer.local", "X-Title": "GameContainer"}'
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                 </>
               )}
 
               <div className="space-y-2.5">
-                <label className="inline-flex items-center gap-2 text-xs text-[#F3F5F9] cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
                   <input
                     type="checkbox"
                     checked={form.inGameAiOverlay !== false}
                     onChange={(e) => setForm((p) => ({ ...p, inGameAiOverlay: e.target.checked }))}
-                    className="w-4 h-4 accent-[#60A5FA]"
+                    className="w-4 h-4 accent-[#D8FF3D]"
                   />
                   Tampilkan AI Companion Overlay di pojok layar saat bermain (Default aktif &bull; otomatis nonaktif di game online)
                 </label>
 
                 {form.aiProtocol === 'gemini' && (
-                  <label className="inline-flex items-center gap-2 text-xs text-[#F3F5F9] cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
                     <input
                       type="checkbox"
                       checked={form.aiGoogleSearch !== false}
                       onChange={(e) => setForm((p) => ({ ...p, aiGoogleSearch: e.target.checked }))}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                     Aktifkan Google Search Grounding (Khusus Gemini — pencarian web real-time)
                   </label>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs text-[#F3F5F9] cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
                     <input
                       type="checkbox"
                       checked={form.aiSpoilerFree !== false}
                       onChange={(e) => setForm((p) => ({ ...p, aiSpoilerFree: e.target.checked }))}
-                      className="w-4 h-4 accent-[#60A5FA]"
+                      className="w-4 h-4 accent-[#D8FF3D]"
                     />
                     Aktifkan Mode Anti-Spoiler Bertingkat (Hint 1 → Hint 2 → Full)
                   </label>
@@ -1405,7 +1426,7 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={handleAcpLogin}
-                        className="px-3 py-1.5 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/15 text-xs font-semibold text-[#93C5FD] transition"
+                        className="px-3 py-1.5 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/15 text-xs font-semibold text-[#D8FF3D] transition"
                       >
                         Login Antigravity (agy acp --login)
                       </button>
@@ -1414,7 +1435,7 @@ export function SettingsModal({
                       type="button"
                       onClick={handleTestAi}
                       disabled={aiTestState.testing}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-xs font-semibold text-white transition"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-50 text-xs font-semibold text-white transition"
                     >
                       {aiTestState.testing ? 'Menguji...' : 'Tes Koneksi AI'}
                     </button>
@@ -1435,44 +1456,44 @@ export function SettingsModal({
               )}
 
               {/* Detected PC Hardware Profile */}
-              <div className="p-4 rounded-xl bg-[#0B0D12]/80 border border-white/10 space-y-2.5">
+              <div className="p-4 rounded-xl bg-[#041000]/80 border border-white/10 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#F3F5F9] flex items-center gap-1.5">
-                    <CpuIcon className="w-3.5 h-3.5 text-[#7AB0FF]" />
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <CpuIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
                     Profil Hardware PC (Otomatis untuk Optimasi Game)
                   </span>
                   <button
                     type="button"
                     onClick={handleRefreshHw}
                     disabled={loadingHw}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5B9BFF] hover:text-[#7AB0FF] disabled:opacity-50"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#D8FF3D] hover:text-[#E4FF75] disabled:opacity-50"
                   >
                     <RefreshIcon className={`w-3 h-3 ${loadingHw ? 'animate-spin' : ''}`} />
                     Refresh Profil PC
                   </button>
                 </div>
                 {hwProfile ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#A6B0C3]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#DCEBD2]/80">
                     <div>
-                      <span className="text-[#8B98B0]">CPU:</span>{' '}
-                      <span className="text-[#F3F5F9] font-medium">{hwProfile.cpuName}</span>
+                      <span className="text-[#DCEBD2]/65">CPU:</span>{' '}
+                      <span className="text-white font-medium">{hwProfile.cpuName}</span>
                     </div>
                     <div>
-                      <span className="text-[#8B98B0]">GPU:</span>{' '}
-                      <span className="text-[#F3F5F9] font-medium">
+                      <span className="text-[#DCEBD2]/65">GPU:</span>{' '}
+                      <span className="text-white font-medium">
                         {hwProfile.primaryGpu?.name || 'N/A'}{' '}
                         {hwProfile.primaryGpu?.vramGb ? `(${hwProfile.primaryGpu.vramGb} GB)` : ''}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#8B98B0]">RAM:</span>{' '}
-                      <span className="text-[#F3F5F9] font-medium">
+                      <span className="text-[#DCEBD2]/65">RAM:</span>{' '}
+                      <span className="text-white font-medium">
                         {hwProfile.ramTotalGb} GB{hwProfile.ramSpeedMhz ? ` @ ${hwProfile.ramSpeedMhz} MHz` : ''}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#8B98B0]">Layar:</span>{' '}
-                      <span className="text-[#F3F5F9] font-medium">
+                      <span className="text-[#DCEBD2]/65">Layar:</span>{' '}
+                      <span className="text-white font-medium">
                         {hwProfile.primaryDisplay
                           ? `${hwProfile.primaryDisplay.width}×${hwProfile.primaryDisplay.height} @ ${hwProfile.primaryDisplay.refreshRateHz}Hz`
                           : 'N/A'}
@@ -1480,7 +1501,7 @@ export function SettingsModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="text-[11px] text-[#8B98B0]">
+                  <div className="text-[11px] text-[#DCEBD2]/65">
                     {loadingHw ? 'Mendeteksi spesifikasi PC...' : 'Klik Refresh Profil PC untuk memindai.'}
                   </div>
                 )}
@@ -1496,10 +1517,10 @@ export function SettingsModal({
                     <SmartphoneIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#F3F5F9]">
+                    <div className="text-sm font-bold text-white">
                       Aktifkan Mobile Companion (Wi-Fi Lokal)
                     </div>
-                    <p className="text-xs text-[#8B98B0] mt-0.5">
+                    <p className="text-xs text-[#DCEBD2]/65 mt-0.5">
                       Kontrol AI Companion &amp; seluruh Game Bar dari browser HP tanpa install aplikasi (PWA) dalam satu jaringan Wi-Fi.
                     </p>
                   </div>
@@ -1517,7 +1538,7 @@ export function SettingsModal({
                   className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shrink-0 ${
                     mobileStatus?.running
                       ? 'bg-[#D8FF3D] text-[#071801] hover:bg-[#E4FF75]'
-                      : 'bg-white/10 text-[#F3F5F9] hover:bg-white/18 border border-white/15'
+                      : 'bg-white/10 text-white hover:bg-white/18 border border-white/15'
                   }`}
                 >
                   {mobileBusy ? 'Memproses...' : mobileStatus?.running ? 'AKTIF' : 'NONAKTIF'}
@@ -1552,16 +1573,16 @@ export function SettingsModal({
 
                   {/* Pairing & Network Controls */}
                   <div className="space-y-3.5 min-w-0">
-                    <div className="p-3.5 rounded-xl bg-[#0B0D12] border border-white/10 space-y-2">
+                    <div className="p-3.5 rounded-xl bg-[#041000] border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[#8B98B0]">PIN Pairing 6 Digit</span>
+                        <span className="text-[11px] font-semibold text-[#DCEBD2]/65">PIN Pairing 6 Digit</span>
                         <button
                           type="button"
                           onClick={async () => {
                             const st = await window.api.mobileRotatePin();
                             if (st) setMobileStatus(st);
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#60A5FA] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#D8FF3D] hover:underline"
                         >
                           <RefreshIcon className="w-3 h-3" />
                           Acak Ulang PIN
@@ -1572,9 +1593,9 @@ export function SettingsModal({
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-[#0B0D12] border border-white/10 space-y-2">
+                    <div className="p-3.5 rounded-xl bg-[#041000] border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[#8B98B0] inline-flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-[#DCEBD2]/65 inline-flex items-center gap-1.5">
                           <WifiIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
                           URL Lokal
                         </span>
@@ -1583,7 +1604,7 @@ export function SettingsModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <code className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs font-mono text-[#F3F5F9] truncate">
+                        <code className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs font-mono text-white truncate">
                           {mobileStatus.primaryUrl}
                         </code>
                         <button
@@ -1595,7 +1616,7 @@ export function SettingsModal({
                               setTimeout(() => setMobileCopyMsg(''), 2000);
                             } catch {}
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-semibold text-[#F3F5F9] shrink-0"
+                          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-semibold text-white shrink-0"
                         >
                           Salin
                         </button>
@@ -1604,7 +1625,7 @@ export function SettingsModal({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#8B98B0] mb-1">
+                        <label className="block text-[11px] font-semibold text-[#DCEBD2]/65 mb-1">
                           Adapter Jaringan
                         </label>
                         <select
@@ -1618,7 +1639,7 @@ export function SettingsModal({
                               preferredIp: nextIp,
                             });
                           }}
-                          className="w-full px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs text-[#F3F5F9]"
+                          className="w-full px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white"
                         >
                           {(mobileStatus.interfaces || []).map((iface) => (
                             <option key={`${iface.name}-${iface.address}`} value={iface.address}>
@@ -1628,7 +1649,7 @@ export function SettingsModal({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#8B98B0] mb-1">
+                        <label className="block text-[11px] font-semibold text-[#DCEBD2]/65 mb-1">
                           Port Server (1024-65535)
                         </label>
                         <div className="flex gap-1.5">
@@ -1638,7 +1659,7 @@ export function SettingsModal({
                             max="65535"
                             value={mobilePortInput}
                             onChange={(e) => setMobilePortInput(e.target.value)}
-                            className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9]"
+                            className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white"
                           />
                           <button
                             type="button"
@@ -1650,7 +1671,7 @@ export function SettingsModal({
                                 preferredIp: mobileInterfaceIp || mobileStatus.selectedIp,
                               })
                             }
-                            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/18 text-xs font-semibold text-[#F3F5F9] shrink-0"
+                            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/18 text-xs font-semibold text-white shrink-0"
                           >
                             Terapkan
                           </button>
@@ -1664,7 +1685,7 @@ export function SettingsModal({
               {mobileStatus?.running && (
                 <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#F3F5F9]">
+                    <span className="text-xs font-bold text-white">
                       Perangkat Terhubung ({(mobileStatus.sessions || []).length})
                     </span>
                     {(mobileStatus.sessions || []).length > 0 && (
@@ -1681,7 +1702,7 @@ export function SettingsModal({
                     )}
                   </div>
                   {(mobileStatus.sessions || []).length === 0 ? (
-                    <div className="text-xs text-[#8B98B0]">
+                    <div className="text-xs text-[#DCEBD2]/65">
                       Belum ada HP yang terhubung. Scan QR atau buka URL lokal di browser HP.
                     </div>
                   ) : (
@@ -1689,11 +1710,11 @@ export function SettingsModal({
                       {mobileStatus.sessions.map((s) => (
                         <div
                           key={s.id}
-                          className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/8"
+                          className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#041000] border border-white/8"
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#F3F5F9] truncate">{s.deviceName}</div>
-                            <div className="text-[10px] font-mono text-[#8B98B0]">
+                            <div className="text-xs font-semibold text-white truncate">{s.deviceName}</div>
+                            <div className="text-[10px] font-mono text-[#DCEBD2]/65">
                               IP {s.ip} &bull; Aktif {new Date(s.lastSeenAt).toLocaleTimeString('id-ID')}
                             </div>
                           </div>
@@ -1715,8 +1736,8 @@ export function SettingsModal({
                 </div>
               )}
 
-              <div className="p-3.5 rounded-xl bg-[#0B0D12]/80 border border-white/10 space-y-1.5 text-[11px] text-[#A6B0C3] leading-relaxed">
-                <div className="font-bold text-[#F3F5F9]">Panduan Koneksi Wi-Fi &amp; PWA</div>
+              <div className="p-3.5 rounded-xl bg-[#041000]/80 border border-white/10 space-y-1.5 text-[11px] text-[#DCEBD2]/80 leading-relaxed">
+                <div className="font-bold text-white">Panduan Koneksi Wi-Fi &amp; PWA</div>
                 <p>
                   • Pastikan PC dan HP tersambung ke <strong>jaringan Wi-Fi yang sama</strong> (API key AI Anda tetap aman tersimpan di PC dan tidak pernah dikirim ke HP).
                 </p>
@@ -1733,25 +1754,25 @@ export function SettingsModal({
           {tab === 'keys' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <p className="text-xs text-[#8B98B0]">
-                  Semua API key disimpan lokal di <code className="text-[#A6B0C3]">userData/settings.json</code> dan tidak pernah dikirim ke repo Git.
+                <p className="text-xs text-[#DCEBD2]/65">
+                  Semua API key disimpan lokal di <code className="text-[#DCEBD2]/80">userData/settings.json</code> dan tidak pernah dikirim ke repo Git.
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowKeys((s) => !s)}
-                  className="text-xs font-semibold text-[#5B9BFF] hover:text-[#7AB0FF]"
+                  className="text-xs font-semibold text-[#D8FF3D] hover:text-[#E4FF75]"
                 >
                   {showKeys ? 'Sembunyikan' : 'Tampilkan Key'}
                 </button>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#0B0D12]/80 border border-[#60A5FA]/30 space-y-3">
+              <div className="p-4 rounded-xl bg-[#041000]/80 border border-[#D8FF3D]/30 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold text-[#F3F5F9]">
+                    <div className="text-xs font-bold text-white">
                       IGDB via Twitch Developer (Rekomendasi Game Konsol &amp; PC)
                     </div>
-                    <p className="text-[11px] text-[#8B98B0] mt-0.5">
+                    <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
                       Gratis: cover 2:3 resmi, artwork 1080p, screenshot, dan trailer YouTube resmi.
                     </p>
                   </div>
@@ -1766,7 +1787,7 @@ export function SettingsModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">IGDB Client ID</label>
+                    <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">IGDB Client ID</label>
                     <input
                       type={showKeys ? 'text' : 'password'}
                       value={form.igdbClientId || ''}
@@ -1775,11 +1796,11 @@ export function SettingsModal({
                         setForm((p) => ({ ...p, igdbClientId: e.target.value.trim() }));
                       }}
                       placeholder="Masukkan Client ID dari Twitch App..."
-                      className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">IGDB Client Secret</label>
+                    <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">IGDB Client Secret</label>
                     <input
                       type={showKeys ? 'text' : 'password'}
                       value={form.igdbClientSecret || ''}
@@ -1788,20 +1809,20 @@ export function SettingsModal({
                         setForm((p) => ({ ...p, igdbClientSecret: e.target.value.trim() }));
                       }}
                       placeholder="Masukkan Client Secret dari Twitch App..."
-                      className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] text-[#8B98B0]">
-                    Saat membuat App di Twitch: OAuth Redirect URL isi <code className="text-[#7AB0FF]">http://localhost</code> &bull; Category pilih <code className="text-[#7AB0FF]">Application Integration</code>.
+                  <span className="text-[11px] text-[#DCEBD2]/65">
+                    Saat membuat App di Twitch: OAuth Redirect URL isi <code className="text-[#D8FF3D]">http://localhost</code> &bull; Category pilih <code className="text-[#D8FF3D]">Application Integration</code>.
                   </span>
                   <button
                     type="button"
                     onClick={handleTestIgdb}
                     disabled={igdbTestState.testing || !form.igdbClientId || !form.igdbClientSecret}
-                    className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-[11px] font-semibold text-white transition shrink-0"
+                    className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] disabled:opacity-50 text-[11px] font-extrabold text-[#071801] transition shrink-0"
                   >
                     {igdbTestState.testing ? 'Menguji...' : 'Tes Koneksi IGDB'}
                   </button>
@@ -1827,13 +1848,13 @@ export function SettingsModal({
                 { key: 'googleCx', label: 'Google Custom Search Engine ID (CX)', placeholder: '026048...' },
               ].map((field) => (
                 <div key={field.key}>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">{field.label}</label>
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">{field.label}</label>
                   <input
                     type={showKeys ? 'text' : 'password'}
                     value={form[field.key] || ''}
                     onChange={(e) => setForm((p) => ({ ...p, [field.key]: e.target.value.trim() }))}
                     placeholder={field.placeholder}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                 </div>
               ))}
@@ -1842,21 +1863,21 @@ export function SettingsModal({
 
           {tab === 'backup' && (
             <div className="space-y-4">
-              <p className="text-xs text-[#A6B0C3]">
+              <p className="text-xs text-[#DCEBD2]/80">
                 Ekspor koleksi game, playtime, favorit, dan tag ke file JSON, atau gabungkan kembali dari file backup tanpa menimpa data yang sudah ada.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={onExportJson}
-                  className="p-4 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-sm font-semibold text-[#F3F5F9]"
+                  className="p-4 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-sm font-semibold text-white"
                 >
                   Export Library (JSON)
                 </button>
                 <button
                   type="button"
                   onClick={onImportJson}
-                  className="p-4 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-sm font-semibold text-[#F3F5F9]"
+                  className="p-4 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-sm font-semibold text-white"
                 >
                   Import / Merge Library (JSON)
                 </button>
@@ -1869,13 +1890,13 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-sm font-medium text-[#A6B0C3] hover:text-[#F3F5F9]"
+              className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
             >
               Tutup
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#F3F5F9] hover:bg-white text-sm font-bold text-[#0B0D12]"
+              className="px-5 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801] shadow-[2px_2px_0_#020800]"
             >
               Simpan Pengaturan
             </button>

@@ -9,10 +9,12 @@ import {
   PlayIcon,
   SendIcon,
   SettingsIcon,
+  SidebarToggleIcon,
   SmartphoneIcon,
   SparklesIcon,
   TrashIcon,
 } from './Icons.jsx';
+import { playAiStepTick, playPatchApplied, playSpoilerShieldToggle } from '../utils/uiSound.js';
 import logoSubHead from '../assets/unrendered/logo/logo-sub-head.png';
 
 function renderInlineFormatted(text) {
@@ -25,7 +27,7 @@ function renderInlineFormatted(text) {
           <span
             key={idx}
             title={m[2]}
-            className="underline decoration-[#60A5FA]/50 text-[#93C5FD] break-words [overflow-wrap:anywhere]"
+            className="underline decoration-[#D8FF3D]/55 text-[#D8FF3D] break-words [overflow-wrap:anywhere]"
           >
             {m[1]}
           </span>
@@ -34,14 +36,14 @@ function renderInlineFormatted(text) {
     }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-[#F3F5F9]">
+        <strong key={idx} className="font-semibold text-white">
           {part.slice(2, -2)}
         </strong>
       );
     }
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={idx} className="italic text-[#E2E8F0]">
+        <em key={idx} className="italic text-[#DCEBD2]">
           {part.slice(1, -1)}
         </em>
       );
@@ -50,7 +52,7 @@ function renderInlineFormatted(text) {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[11px] text-[#7AB0FF] break-all [overflow-wrap:anywhere]"
+          className="px-1.5 py-0.5 rounded bg-[#041000]/80 border border-[#D8FF3D]/20 font-mono text-[11px] text-[#D8FF3D] break-all [overflow-wrap:anywhere]"
         >
           {part.slice(1, -1)}
         </code>
@@ -63,13 +65,13 @@ function renderInlineFormatted(text) {
 function FormattedAiText({ text }) {
   const lines = String(text || '').split(/\r?\n/);
   return (
-    <div className="space-y-1.5 text-xs leading-relaxed text-[#D8E0EE] min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
+    <div className="space-y-1.5 text-xs leading-relaxed text-[#DCEBD2] min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
       {lines.map((line, idx) => {
         const trimmed = line.trim();
         if (!trimmed) return <div key={idx} className="h-1" />;
         if (/^#{1,3}\s+/.test(trimmed)) {
           return (
-            <div key={idx} className="text-xs font-bold text-[#F3F5F9] pt-1 min-w-0 break-words [overflow-wrap:anywhere]">
+            <div key={idx} className="text-xs font-bold text-white pt-1 min-w-0 break-words [overflow-wrap:anywhere]">
               {renderInlineFormatted(trimmed.replace(/^#{1,3}\s+/, ''))}
             </div>
           );
@@ -77,7 +79,7 @@ function FormattedAiText({ text }) {
         if (/^[-*•]\s+/.test(trimmed)) {
           return (
             <div key={idx} className="flex gap-2 pl-1 min-w-0">
-              <span className="text-[#60A5FA] shrink-0">•</span>
+              <span className="text-[#D8FF3D] shrink-0">›</span>
               <span className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">
                 {renderInlineFormatted(trimmed.replace(/^[-*•]\s+/, ''))}
               </span>
@@ -88,7 +90,7 @@ function FormattedAiText({ text }) {
           const m = trimmed.match(/^(\d+[.)])\s+(.*)$/);
           return (
             <div key={idx} className="flex gap-2 pl-1 min-w-0">
-              <span className="text-[#7AB0FF] font-semibold shrink-0">{m?.[1]}</span>
+              <span className="text-[#D7C2FF] font-semibold shrink-0">{m?.[1]}</span>
               <span className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">
                 {renderInlineFormatted(m?.[2] || trimmed)}
               </span>
@@ -109,17 +111,36 @@ function ProposalCard({
   proposal,
   proposalKey,
   appliedKeys,
+  dismissedKeys,
   applyingKey,
   games = [],
   embedded = false,
   onApply,
+  onDismiss,
+  onUndoDismiss,
   onLaunchGame,
   onSelectDetail,
 }) {
   const isApplied = appliedKeys.has(proposalKey);
+  const isDismissed = dismissedKeys?.has(proposalKey);
   const isApplying = applyingKey === proposalKey;
   const [overrideFields, setOverrideFields] = useState(null);
   const effectiveProposal = overrideFields ? { ...proposal, ...overrideFields } : proposal;
+
+  if (isDismissed && !isApplied) {
+    return (
+      <div className="mt-2 px-3 py-2 rounded-lg bg-[#041000]/75 border border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#DCEBD2]/60">
+        <span>Usulan ditolak</span>
+        <button
+          type="button"
+          onClick={() => onUndoDismiss?.(proposalKey)}
+          className="text-[#D8FF3D] hover:underline font-semibold"
+        >
+          Urungkan
+        </button>
+      </div>
+    );
+  }
 
   if (proposal.type === 'recommend_games') {
     const recGames = (Array.isArray(proposal.gameIds) ? proposal.gameIds : [])
@@ -127,19 +148,19 @@ function ProposalCard({
       .filter(Boolean);
     if (recGames.length === 0) return null;
     return (
-      <div className="mt-2.5 p-3 rounded-xl bg-white/5 border border-white/12 space-y-2">
-        <div className="text-[11px] font-bold text-[#93C5FD]">
-          Rekomendasi dari Library {proposal.reason ? `• ${proposal.reason}` : ''}
+      <div className="mt-2.5 p-3 rounded-xl bg-[#0D2405]/85 border border-[#884CFA]/40 space-y-2">
+        <div className="unr-kicker text-[7px] text-[#D7C2FF]">
+          // REKOMENDASI LIBRARY {proposal.reason ? `· ${proposal.reason.toUpperCase()}` : ''}
         </div>
         <div className="space-y-1.5">
           {recGames.map((g) => (
             <div
               key={g.id}
-              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0B0D12]/80 border border-white/10"
+              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#041000]/85 border border-white/10"
             >
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#F3F5F9] truncate">{g.name}</div>
-                <div className="text-[10px] text-[#8B98B0] truncate">
+                <div className="text-xs font-semibold text-white truncate">{g.name}</div>
+                <div className="text-[10px] text-[#DCEBD2]/65 truncate">
                   {(g.metadata?.genres || []).slice(0, 2).join(', ') || g.source}
                 </div>
               </div>
@@ -147,14 +168,14 @@ function ProposalCard({
                 <button
                   type="button"
                   onClick={() => onSelectDetail?.(g.id)}
-                  className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/18 text-[10px] font-semibold text-[#F3F5F9]"
+                  className="px-2 py-1 rounded-md bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-[10px] font-semibold text-white"
                 >
                   Detail
                 </button>
                 <button
                   type="button"
                   onClick={() => onLaunchGame?.(g.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F3F5F9] hover:bg-white text-[10px] font-bold text-[#080A0F]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#D8FF3D] hover:bg-[#E4FF75] text-[10px] font-extrabold text-[#071801]"
                 >
                   <PlayIcon className="w-2.5 h-2.5" />
                   Mainkan
@@ -212,89 +233,82 @@ function ProposalCard({
           : 'Terapkan';
 
     return (
-      <div className="mt-2.5 p-3 rounded-[10px] bg-[#D8FF3D]/[0.06] border border-[#D8FF3D]/70 space-y-2">
+      <div className="mt-2.5 p-3 rounded-[10px] bg-[#041000]/90 border-[1.5px] border-[#D8FF3D]/70 shadow-[0_10px_26px_rgba(216,255,61,0.12)] space-y-2.5">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="unr-kicker text-[7.5px] text-[#D8FF3D]">{title}</div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="unr-kicker text-[7px] text-[#D8FF3D]">{title}</span>
+              {proposal.type === 'patch_config' && (
+                <span className="px-1.5 py-0.5 rounded bg-[#12340A] border border-[#D8FF3D]/45 unr-kicker text-[5.5px] text-[#D8FF3D]">
+                  BACKUP AUTO ✓
+                </span>
+              )}
+            </div>
             {effectiveProposal.reason && (
-              <div className="text-[11px] text-[#DCEBD2]/75 mt-1">{effectiveProposal.reason}</div>
+              <div className="text-[11px] text-[#DCEBD2]/80 mt-1">{effectiveProposal.reason}</div>
             )}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isFullConfig && !embedded && !isApplied && (
-              <button
-                type="button"
-                onClick={handleOverrideExe}
-                className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/18 text-[10px] font-semibold text-[#DCEBD2] transition"
-                title="Pilih file .exe lain sebelum menerapkan"
-              >
-                Ganti .exe
-              </button>
-            )}
+          {isFullConfig && !embedded && !isApplied && (
             <button
               type="button"
-              disabled={isApplied || isApplying}
-              onClick={() => onApply(effectiveProposal, proposalKey)}
-              className={`px-3 py-1 rounded-lg text-[11px] font-extrabold shrink-0 transition ${
-                isApplied
-                  ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
-                  : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-60'
-              }`}
+              onClick={handleOverrideExe}
+              className="px-2 py-1 rounded-md bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-[10px] font-semibold text-[#DCEBD2] shrink-0 transition"
+              title="Pilih file .exe lain sebelum menerapkan"
             >
-              {actionBtnLabel}
+              Ganti .exe
             </button>
-          </div>
+          )}
         </div>
 
         {isFullConfig && (
           <div className="space-y-1 text-[10px] font-mono">
             {effectiveProposal.name && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#F3F5F9]">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-white">
                 Nama: <span className="font-sans font-semibold">{effectiveProposal.name}</span>
               </div>
             )}
             {effectiveProposal.launchType && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#93C5FD]">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#D8FF3D]">
                 Mode Launch: {effectiveProposal.launchType}
               </div>
             )}
             {effectiveProposal.path && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-emerald-300 break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#D8FF3D] break-all">
                 EXE: {effectiveProposal.path}
               </div>
             )}
             {effectiveProposal.romPath && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-emerald-300 break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#D8FF3D] break-all">
                 ROM: {effectiveProposal.romPath}
               </div>
             )}
             {effectiveProposal.installDir && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#A6B0C3] break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#DCEBD2]/75 break-all">
                 DIR: {effectiveProposal.installDir}
               </div>
             )}
             {effectiveProposal.launchUri && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#7AB0FF] break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#8FD2FF] break-all">
                 URI: {effectiveProposal.launchUri}
               </div>
             )}
             {effectiveProposal.launchArgs !== undefined && effectiveProposal.launchArgs !== '' && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#7AB0FF] break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#D7C2FF] break-all">
                 Args: {effectiveProposal.launchArgs}
               </div>
             )}
             {effectiveProposal.processName && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#CBD5E1] break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#DCEBD2] break-all">
                 Proses: {effectiveProposal.processName}
               </div>
             )}
             {Array.isArray(effectiveProposal.tags) && effectiveProposal.tags.length > 0 && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#A6B0C3]">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#DCEBD2]/75">
                 Tags: {effectiveProposal.tags.join(', ')}
               </div>
             )}
             {typeof effectiveProposal.disableAiOverlay === 'boolean' && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#A6B0C3]">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#DCEBD2]/75">
                 Overlay AI: {effectiveProposal.disableAiOverlay ? 'Nonaktif' : 'Aktif'}
               </div>
             )}
@@ -302,24 +316,24 @@ function ProposalCard({
         )}
 
         {proposal.type === 'update_launch_args' && (
-          <code className="block px-2.5 py-1.5 rounded-lg bg-[#0B0D12] border border-white/10 font-mono text-[11px] text-[#7AB0FF] break-all">
-            {proposal.launchArgs || '(kosong)'}
+          <code className="block px-2.5 py-1.5 rounded-lg bg-[#071801] border border-[#D8FF3D]/25 font-mono text-[11px] text-[#D8FF3D] break-all">
+            + {proposal.launchArgs || '(kosong)'}
           </code>
         )}
 
         {proposal.type === 'update_process_name' && (
-          <code className="block px-2.5 py-1.5 rounded-lg bg-[#0B0D12] border border-white/10 font-mono text-[11px] text-[#7AB0FF] break-all">
-            {proposal.processName}
+          <code className="block px-2.5 py-1.5 rounded-lg bg-[#071801] border border-[#D8FF3D]/25 font-mono text-[11px] text-[#D8FF3D] break-all">
+            + {proposal.processName}
           </code>
         )}
 
         {proposal.type === 'update_game_path' && (
           <div className="space-y-1 text-[10px] font-mono">
-            <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-emerald-300 break-all">
-              EXE: {proposal.path}
+            <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#D8FF3D] break-all">
+              + EXE: {proposal.path}
             </div>
             {proposal.installDir && (
-              <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 text-[#A6B0C3] break-all">
+              <div className="px-2 py-1 rounded bg-[#071801] border border-white/10 text-[#DCEBD2]/75 break-all">
                 DIR: {proposal.installDir}
               </div>
             )}
@@ -327,18 +341,57 @@ function ProposalCard({
         )}
 
         {proposal.type === 'patch_config' && (
-          <div className="space-y-1 text-[11px]">
-            <div className="font-mono text-[10px] text-[#8B98B0] truncate" title={proposal.filePath}>
+          <div className="rounded-lg bg-[#071801] border border-white/10 overflow-hidden">
+            <div className="px-2.5 py-1 border-b border-white/8 font-mono text-[10px] text-[#DCEBD2]/65 truncate" title={proposal.filePath}>
               {proposal.filePath}
             </div>
-            {(proposal.changes || []).slice(0, 6).map((c, idx) => (
-              <div key={idx} className="px-2 py-1 rounded bg-[#0B0D12]/90 font-mono text-[10px] text-[#D8E0EE]">
-                {c.section ? `[${c.section}] ` : ''}
-                {c.key} = <span className="text-emerald-300">{String(c.value)}</span>
-              </div>
-            ))}
+            <div className="divide-y divide-white/5 unr-terminal text-[15px] leading-snug">
+              {(proposal.changes || []).slice(0, 8).map((c, idx) => (
+                <div key={idx}>
+                  {c.oldValue !== undefined && c.oldValue !== '' && (
+                    <div className="px-2.5 py-0.5 bg-[#FF3B3B]/12 text-[#FFA8A8] flex gap-2">
+                      <span className="shrink-0">-</span>
+                      <span className="truncate">
+                        {c.section ? `[${c.section}] ` : ''}{c.key}={String(c.oldValue)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="px-2.5 py-0.5 bg-[#D8FF3D]/10 text-[#D8FF3D] flex gap-2">
+                    <span className="shrink-0">+</span>
+                    <span className="truncate">
+                      {c.section ? `[${c.section}] ` : ''}{c.key}={String(c.value)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
+
+        <div className={`grid gap-2 ${!isApplied ? 'grid-cols-[1.4fr_1fr]' : 'grid-cols-1'}`}>
+          <button
+            type="button"
+            disabled={isApplied || isApplying}
+            onClick={() => onApply(effectiveProposal, proposalKey)}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
+              isApplied
+                ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
+                : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-60'
+            }`}
+          >
+            {isApplied ? actionBtnLabel : isApplying ? 'Menerapkan...' : `✓ ${actionBtnLabel}`}
+          </button>
+          {!isApplied && (
+            <button
+              type="button"
+              disabled={isApplying}
+              onClick={() => onDismiss?.(proposalKey)}
+              className="px-3 py-1.5 rounded-lg bg-[#FF3B3B]/15 hover:bg-[#FF3B3B]/28 border border-[#FF3B3B]/50 text-[11px] font-bold text-[#FFB4B4] transition"
+            >
+              ✕ Tolak
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -418,7 +471,7 @@ function ProposalCard({
             {isApplied ? 'Tersimpan ✓' : isApplying ? 'Menyimpan...' : 'Simpan Peta'}
           </button>
         </div>
-        <div className="px-2 py-1 rounded bg-[#0B0D12] border border-white/10 font-mono text-[10px] text-[#8FD2FF] break-all">
+        <div className="px-2 py-1 rounded bg-[#041000] border border-white/10 font-mono text-[10px] text-[#8FD2FF] break-all">
           {proposal.url}
         </div>
       </div>
@@ -471,6 +524,7 @@ export const BOOK_TRANSLATE_PROMPT =
 export function AiCompanionDrawer({
   open,
   embedded = false,
+  docked = false,
   isMobileRemote = false,
   activeGame = null,
   selectedGame = null,
@@ -480,6 +534,7 @@ export function AiCompanionDrawer({
   initialPrompt = '',
   initialDocumentMode = '',
   onConsumeInitial,
+  onToggleDock,
   onClose,
   onOpenSettingsAi,
   onOpenSettingsMobile,
@@ -492,6 +547,7 @@ export function AiCompanionDrawer({
 }) {
   const focusGame = activeGame || selectedGame;
   const chatKey = focusGame?.id || 'global';
+  const uiSoundsEnabled = settings?.uiSounds !== false;
 
   const [messages, setMessages] = useState([]);
   const [streamingText, setStreamingText] = useState('');
@@ -506,7 +562,9 @@ export function AiCompanionDrawer({
   const [acpPermMode, setAcpPermMode] = useState(settings?.aiAcpPermissionMode || 'ask');
   const [listening, setListening] = useState(false);
   const [appliedKeys, setAppliedKeys] = useState(() => new Set());
+  const [dismissedKeys, setDismissedKeys] = useState(() => new Set());
   const [applyingKey, setApplyingKey] = useState('');
+  const [showAllChips, setShowAllChips] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [readerLoreEntry, setReaderLoreEntry] = useState(null);
 
@@ -599,6 +657,9 @@ export function AiCompanionDrawer({
           setActiveRequestId((cur) => cur || ev.requestId);
         }
       } else if (ev.type === 'tool') {
+        if (ev.status === 'running') {
+          playAiStepTick(uiSoundsEnabled);
+        }
         setToolSteps((prev) => {
           if (ev.id) {
             const idx = prev.findIndex((item) => item.id && item.id === ev.id);
@@ -806,6 +867,7 @@ export function AiCompanionDrawer({
       });
       if (res?.ok) {
         setAppliedKeys((prev) => new Set(prev).add(proposalKey));
+        playPatchApplied(uiSoundsEnabled);
         if (Array.isArray(res.games)) onGamesUpdated?.(res.games);
         onToast?.(res.message || 'Perubahan diterapkan.', 'success');
       } else {
@@ -999,7 +1061,7 @@ export function AiCompanionDrawer({
         backgroundSize: '100% 100%, 16px 16px',
       }}
       className={
-        embedded
+        embedded || docked
           ? 'w-full h-full min-w-0 overflow-hidden bg-[#061402]/96 backdrop-blur-2xl flex flex-col'
           : 'relative z-10 w-full max-w-md h-full border-l border-[#884CFA]/55 bg-[#061402]/96 backdrop-blur-2xl flex flex-col shadow-2xl'
       }
@@ -1026,6 +1088,21 @@ export function AiCompanionDrawer({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {!embedded && !isMobileRemote && onToggleDock && (
+                    <button
+                      type="button"
+                      onClick={onToggleDock}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border unr-kicker text-[6px] transition ${
+                        docked
+                          ? 'bg-[#D8FF3D]/14 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                          : 'bg-[#12340A] border-white/15 text-[#DCEBD2] hover:border-[#D8FF3D]/55'
+                      }`}
+                      title="Toggle Split-Pane Docked / Floating Overlay (Ctrl+\)"
+                    >
+                      <SidebarToggleIcon className="w-3 h-3" />
+                      <span>{docked ? 'DOCKED' : 'FLOAT'}</span>
+                    </button>
+                  )}
                   {focusGame && onOpenOptimizer && !isMobileRemote && (
                     <button
                       type="button"
@@ -1091,7 +1168,11 @@ export function AiCompanionDrawer({
                   <input
                     type="checkbox"
                     checked={spoilerFree}
-                    onChange={(e) => setSpoilerFree(e.target.checked)}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      playSpoilerShieldToggle(uiSoundsEnabled, next);
+                      setSpoilerFree(next);
+                    }}
                     className="w-3.5 h-3.5 accent-[#D8FF3D]"
                   />
                   Anti-Spoiler
@@ -1139,9 +1220,9 @@ export function AiCompanionDrawer({
               </div>
             </div>
 
-            {/* Quick Prompt Chips */}
-            <div className="px-4 py-2.5 border-b border-white/8 bg-[#0D2405]/45 flex gap-1.5 overflow-x-auto no-scrollbar">
-              {quickChips.map((chip, idx) => (
+            {/* Quick Prompt Chips (2-Tier Progressive) */}
+            <div className="px-4 py-2.5 border-b border-white/8 bg-[#0D2405]/45 flex gap-1.5 flex-wrap items-center">
+              {(showAllChips ? quickChips : quickChips.slice(0, 4)).map((chip, idx) => (
                 <button
                   key={chip.label}
                   type="button"
@@ -1149,13 +1230,22 @@ export function AiCompanionDrawer({
                   onClick={chip.action}
                   className={`px-2.5 py-1 rounded-[7px] border text-[11px] font-semibold whitespace-nowrap shrink-0 transition disabled:opacity-50 ${
                     idx === 0
-                      ? 'bg-[#12340A]/85 border-[#D8FF3D]/65 text-[#D8FF3D] hover:bg-[#173B0D]'
+                      ? 'bg-[#884CFA]/25 border-[#884CFA] text-white hover:bg-[#884CFA]/40'
                       : 'bg-[#12340A]/75 border-white/10 text-[#DCEBD2] hover:border-[#D8FF3D]/50'
                   }`}
                 >
                   {chip.label}
                 </button>
               ))}
+              {quickChips.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllChips((v) => !v)}
+                  className="px-2 py-1 rounded-[7px] bg-[#041000]/75 border border-white/12 text-[10.5px] font-semibold text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition"
+                >
+                  {showAllChips ? 'Ringkas' : `+${quickChips.length - 4} Lainnya`}
+                </button>
+              )}
             </div>
 
             {/* Messages */}
@@ -1210,10 +1300,19 @@ export function AiCompanionDrawer({
                               proposal={prop}
                               proposalKey={`${msg.id}-${pIdx}`}
                               appliedKeys={appliedKeys}
+                              dismissedKeys={dismissedKeys}
                               applyingKey={applyingKey}
                               games={games}
                               embedded={embedded}
                               onApply={handleApplyProposal}
+                              onDismiss={(k) => setDismissedKeys((prev) => new Set(prev).add(k))}
+                              onUndoDismiss={(k) =>
+                                setDismissedKeys((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(k);
+                                  return next;
+                                })
+                              }
                               onLaunchGame={onLaunchGame}
                               onSelectDetail={onSelectDetail}
                             />
@@ -1315,10 +1414,10 @@ export function AiCompanionDrawer({
                               optionId: opt.optionId,
                             });
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
                             isReject
                               ? 'bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/35 text-rose-200'
-                              : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
+                              : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801]'
                           }`}
                         >
                           {opt.name || opt.optionId}
@@ -1345,13 +1444,13 @@ export function AiCompanionDrawer({
               ))}
 
               {streamingText && (
-                <div className="max-w-[92%] w-full min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 bg-white/6 border border-[#60A5FA]/35">
+                <div className="max-w-[92%] w-full min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] rounded-r-xl border-l-[3px] border-l-[#D8FF3D] px-3.5 py-2.5 bg-[#0D2405]/85 border border-[#D8FF3D]/35">
                   <FormattedAiText text={streamingText} />
                 </div>
               )}
 
               {activeRequestId && !streamingText && toolSteps.length === 0 && (
-                <div className="text-[11px] text-[#8B98B0] animate-pulse px-1">AI sedang berpikir...</div>
+                <div className="text-[11px] text-[#DCEBD2]/65 animate-pulse px-1">AI sedang berpikir...</div>
               )}
 
               {errorMsg && (
@@ -1380,15 +1479,15 @@ export function AiCompanionDrawer({
                     className="w-16 h-10 object-cover rounded-lg border border-white/10"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[11px] font-semibold text-[#F3F5F9]">Tangkapan Layar Siap</div>
-                    <div className="text-[10px] text-[#8B98B0]">
+                    <div className="text-[11px] font-semibold text-white">Tangkapan Layar Siap</div>
+                    <div className="text-[10px] text-[#DCEBD2]/65">
                       {attachment.width}×{attachment.height}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setAttachment(null)}
-                    className="p-1 rounded-lg text-[#8B98B0] hover:text-white hover:bg-white/10"
+                    className="p-1 rounded-lg text-[#DCEBD2]/65 hover:text-white hover:bg-white/10"
                     aria-label="Hapus lampiran"
                   >
                     <CloseIcon className="w-3.5 h-3.5" />
@@ -1398,10 +1497,10 @@ export function AiCompanionDrawer({
 
               {attachedPath && (
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-white/5 border border-white/12">
-                  <FolderIcon className="w-4 h-4 text-[#93C5FD] shrink-0" />
+                  <FolderIcon className="w-4 h-4 text-[#D8FF3D] shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[11px] font-semibold text-[#F3F5F9]">Folder / File Game Terlampir</div>
-                    <div className="text-[10px] font-mono text-[#8B98B0] truncate" title={attachedPath}>
+                    <div className="text-[11px] font-semibold text-white">Folder / File Game Terlampir</div>
+                    <div className="text-[10px] font-mono text-[#DCEBD2]/65 truncate" title={attachedPath}>
                       {attachedPath}
                     </div>
                   </div>
@@ -1409,7 +1508,7 @@ export function AiCompanionDrawer({
                     <button
                       type="button"
                       onClick={handlePickGameFile}
-                      className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-[10px] font-semibold text-[#E2E8F0] shrink-0"
+                      className="px-2 py-1 rounded-lg bg-[#12340A] hover:bg-[#173B0D] text-[10px] font-semibold text-[#DCEBD2] shrink-0"
                       title="Pilih file .exe langsung"
                     >
                       Pilih .exe
@@ -1418,7 +1517,7 @@ export function AiCompanionDrawer({
                   <button
                     type="button"
                     onClick={() => setAttachedPath('')}
-                    className="p-1 rounded-lg text-[#8B98B0] hover:text-white hover:bg-white/10 shrink-0"
+                    className="p-1 rounded-lg text-[#DCEBD2]/65 hover:text-white hover:bg-white/10 shrink-0"
                     aria-label="Hapus path terlampir"
                   >
                     <CloseIcon className="w-3.5 h-3.5" />
@@ -1432,7 +1531,7 @@ export function AiCompanionDrawer({
                     type="button"
                     onClick={handlePickGameFolder}
                     title="Lampirkan Folder Game untuk dikonfigurasi AI"
-                    className="p-2.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-[#93C5FD] transition shrink-0"
+                    className="p-2.5 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-[#D8FF3D] transition shrink-0"
                   >
                     <FolderIcon className="w-4 h-4" />
                   </button>
@@ -1444,7 +1543,7 @@ export function AiCompanionDrawer({
                   className={
                     isMobileRemote
                       ? 'inline-flex items-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 text-[#D8FF3D] text-[11px] font-semibold transition shrink-0'
-                      : 'p-2.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-[#93C5FD] transition shrink-0'
+                      : 'p-2.5 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-[#D8FF3D] transition shrink-0'
                   }
                 >
                   <CameraIcon className="w-4 h-4" />
@@ -1458,7 +1557,7 @@ export function AiCompanionDrawer({
                     className={`p-2.5 rounded-xl border transition shrink-0 ${
                       listening
                         ? 'bg-rose-500/25 border-rose-500/50 text-rose-200 animate-pulse'
-                        : 'bg-white/8 hover:bg-white/14 border-white/12 text-[#A6B0C3]'
+                        : 'bg-[#12340A] hover:bg-[#173B0D] border-white/12 text-[#DCEBD2]/80'
                     }`}
                   >
                     <MicIcon className="w-4 h-4" />
@@ -1501,7 +1600,7 @@ export function AiCompanionDrawer({
     </aside>
   );
 
-  if (embedded) {
+  if (embedded || docked) {
     return open ? (
       <>
         {panelContent}

@@ -223,6 +223,8 @@ export function installMobileApiShim() {
 
     notesLoad: (gameId) => callRpc('notesLoad', [gameId]),
     notesSave: (opts) => callRpc('notesSave', [opts]),
+    loreList: (gameId) => callRpc('loreList', [gameId]),
+    loreDelete: (opts) => callRpc('loreDelete', [opts]),
     mapGetBundle: (gameId) => callRpc('mapGetBundle', [gameId]),
     mapSaveConfig: (opts) => callRpc('mapSaveConfig', [opts]),
     mapGetNativePack: (gameId, opts) => callRpc('mapGetNativePack', [gameId, opts]),

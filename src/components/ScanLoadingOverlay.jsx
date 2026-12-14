@@ -42,8 +42,10 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.24 }}
-          className="fixed inset-0 z-[65] flex flex-col items-center justify-center bg-[#080A0F]/92 backdrop-blur-xl select-none"
+          className="fixed inset-0 z-[65] flex flex-col items-center justify-center bg-[#071801]/94 backdrop-blur-xl select-none"
         >
+          <div className="unr-bayer-dither absolute inset-0" />
+
           {/* Ambient Dual-Color Aura */}
           <motion.div
             initial={{ scale: 0.82, opacity: 0 }}
@@ -52,7 +54,7 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
-                'radial-gradient(circle at 50% 44%, rgba(var(--ambient-rgb), 0.28) 0%, rgba(var(--ambient-secondary-rgb), 0.14) 36%, transparent 66%)',
+                'radial-gradient(circle at 50% 44%, rgba(216, 255, 61, 0.16) 0%, rgba(136, 76, 250, 0.14) 36%, transparent 66%)',
             }}
           />
 
@@ -61,38 +63,43 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
             animate={{ y: 0, scale: 1, opacity: 1 }}
             exit={{ y: 10, scale: 0.96, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-            className="relative z-10 max-w-lg w-full mx-4 rounded-3xl bg-[#10141E]/90 border border-white/14 p-8 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.9)]"
+            className="unr-modal-panel relative z-10 max-w-lg w-full mx-4 bg-[#0D2405]/95 p-8"
           >
+            <span className="unr-corner unr-corner--tl" />
+            <span className="unr-corner unr-corner--tr" />
+            <span className="unr-corner unr-corner--bl" />
+            <span className="unr-corner unr-corner--br" />
+
             {/* Animated Concentric Scanner Radar Rings + Center Icon */}
             <div className="relative flex items-center justify-center w-24 h-24 mx-auto mb-6">
               <motion.span
                 animate={{ scale: [1, 1.55, 1.55], opacity: [0.55, 0, 0] }}
                 transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }}
-                className="absolute inset-0 rounded-full border border-[#60A5FA]/50"
+                className="absolute inset-0 rounded-full border border-[#D8FF3D]/60"
               />
               <motion.span
                 animate={{ scale: [1, 1.35, 1.35], opacity: [0.65, 0, 0] }}
                 transition={{ duration: 2.2, delay: 0.7, repeat: Infinity, ease: 'easeOut' }}
-                className="absolute inset-2 rounded-full border border-[#A78BFA]/45"
+                className="absolute inset-2 rounded-full border border-[#884CFA]/60"
               />
               <div
-                className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-[#161C2B] border border-white/15 shadow-lg"
-                style={{ boxShadow: '0 0 28px rgba(var(--ambient-rgb), 0.32)' }}
+                className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-[#12340A] border border-[#D8FF3D]/55 shadow-lg"
+                style={{ boxShadow: '0 0 28px rgba(216, 255, 61, 0.28)' }}
               >
                 {stage === 'scan' ? (
-                  <FolderIcon className="w-7 h-7 text-[#60A5FA] animate-pulse" />
+                  <FolderIcon className="w-7 h-7 text-[#D8FF3D] animate-pulse" />
                 ) : (
-                  <RefreshIcon className="w-7 h-7 text-[#60A5FA] animate-spin" />
+                  <RefreshIcon className="w-7 h-7 text-[#D8FF3D] animate-spin" />
                 )}
               </div>
             </div>
 
             {/* Title & Subtitle */}
             <div className="text-center mb-6">
-              <h2 className="text-xl font-bold tracking-tight text-[#F3F5F9]">
-                {STAGE_TITLES[stage] || 'Memproses Library'}
+              <h2 className="unr-tech text-base text-white">
+                {STAGE_TITLES[stage] || 'MEMPROSES LIBRARY'}
               </h2>
-              <p className="text-xs text-[#A6B0C3] mt-1.5 min-h-[1rem]">
+              <p className="text-xs text-[#DCEBD2]/75 mt-1.5 min-h-[1rem]">
                 {progress.detail || 'Menyiapkan data game Anda...'}
               </p>
             </div>
@@ -106,12 +113,12 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
                   return (
                     <div
                       key={step.key}
-                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold text-center transition ${
+                      className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold text-center transition ${
                         isActive
-                          ? 'bg-[#2563EB]/20 border-[#60A5FA]/55 text-[#F3F5F9]'
+                          ? 'bg-[#D8FF3D]/18 border-[#D8FF3D] text-[#D8FF3D]'
                           : isDone
-                            ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
-                            : 'bg-[#0B0D12]/70 border-white/8 text-[#6E7B94]'
+                            ? 'bg-[#12340A] border-[#D8FF3D]/45 text-white'
+                            : 'bg-[#041000]/80 border-white/10 text-[#DCEBD2]/45'
                       }`}
                     >
                       {step.label}
@@ -124,15 +131,15 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
             {/* Energy Progress Bar */}
             <div className="space-y-2 mb-5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#A6B0C3]">
+                <span className="font-semibold text-[#DCEBD2]/80">
                   {isDeterminate ? `${current} / ${total} item` : 'Memindai struktur folder...'}
                 </span>
                 {isDeterminate && (
-                  <span className="font-bold text-[#F3F5F9] tabular-nums">{percent}%</span>
+                  <span className="unr-terminal text-lg text-[#D8FF3D] tabular-nums">{percent}%</span>
                 )}
               </div>
 
-              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden relative">
+              <div className="w-full h-2 rounded-full bg-white/10 border border-[#D8FF3D]/25 overflow-hidden relative">
                 {isDeterminate ? (
                   <motion.div
                     initial={{ width: 0 }}
@@ -140,9 +147,8 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
                     transition={{ duration: 0.25, ease: 'easeOut' }}
                     className="h-full rounded-full"
                     style={{
-                      background:
-                        'linear-gradient(90deg, rgba(var(--ambient-rgb), 0.85), #60A5FA, rgba(var(--ambient-secondary-rgb), 0.95))',
-                      boxShadow: '0 0 16px rgba(var(--ambient-rgb), 0.75)',
+                      background: 'linear-gradient(90deg, #884CFA, #D8FF3D)',
+                      boxShadow: '0 0 16px rgba(216, 255, 61, 0.75)',
                     }}
                   />
                 ) : (
@@ -151,9 +157,8 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
                     transition={{ duration: 1.35, repeat: Infinity, ease: 'easeInOut' }}
                     className="w-1/2 h-full rounded-full"
                     style={{
-                      background:
-                        'linear-gradient(90deg, transparent, #60A5FA, rgba(var(--ambient-secondary-rgb), 0.95), transparent)',
-                      boxShadow: '0 0 16px rgba(var(--ambient-rgb), 0.75)',
+                      background: 'linear-gradient(90deg, transparent, #D8FF3D, #884CFA, transparent)',
+                      boxShadow: '0 0 16px rgba(216, 255, 61, 0.75)',
                     }}
                   />
                 )}
@@ -161,18 +166,18 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
             </div>
 
             {/* Live Target Badge & Found Candidate Pill */}
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#0B0D12]/80 border border-white/10 mb-6">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#041000]/85 border border-white/10 mb-6">
               <div className="min-w-0 flex-1">
-                <div className="text-[10px] uppercase tracking-wider text-[#6E7B94] font-semibold">
-                  Sedang Diproses
+                <div className="unr-kicker text-[6.5px] text-[#D8FF3D]/75 mb-0.5">
+                  SEDANG DIPROSES
                 </div>
-                <div className="text-xs font-medium text-[#F3F5F9] truncate">
+                <div className="text-xs font-medium text-white truncate">
                   {progress.label || 'Mempersiapkan...'}
                 </div>
               </div>
               {typeof progress.foundCount === 'number' && progress.foundCount > 0 && (
-                <span className="px-2.5 py-1 rounded-full bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[11px] font-semibold text-[#7AB0FF] shrink-0">
-                  {progress.foundCount} kandidat ditemukan
+                <span className="px-2.5 py-1 rounded-full bg-[#884CFA]/25 border border-[#884CFA] text-[11px] font-semibold text-[#D7C2FF] shrink-0">
+                  {progress.foundCount} kandidat
                 </span>
               )}
             </div>
@@ -182,7 +187,7 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
               <button
                 type="button"
                 onClick={onMinimize}
-                className="px-4 py-2 rounded-xl bg-[#171D2B] hover:bg-[#20283B] border border-white/12 text-xs font-semibold text-[#A6B0C3] hover:text-[#F3F5F9] transition"
+                className="px-4 py-2 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 text-xs font-semibold text-white hover:text-[#D8FF3D] transition"
               >
                 Sembunyikan ke Latar Belakang
               </button>

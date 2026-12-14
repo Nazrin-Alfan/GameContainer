@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CloseIcon,
+  ExpandIcon,
   ExternalLinkIcon,
   MapIcon,
   PlusIcon,
@@ -305,10 +306,12 @@ export function InteractiveMapPanel({
   gameId = 'global',
   gameName = 'Umum',
   compact = false,
+  docked = false,
   minimap = false,
   isMobileRemote = false,
   pinnedMiniMap = false,
   onTogglePinMiniMap,
+  onToggleExpand,
   onAskAiFindMap,
   onClose,
 }) {
@@ -976,6 +979,18 @@ export function InteractiveMapPanel({
                 }`}
               >
                 {pinnedMiniMap ? 'Mini-Map Di-Pin ✓' : 'Pin Mini-Map'}
+              </button>
+            )}
+
+            {onToggleExpand && !isMobileRemote && (
+              <button
+                type="button"
+                onClick={onToggleExpand}
+                title={docked ? 'Perluas Peta ke Layar Penuh' : 'Tempel Peta ke Split-Pane'}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 text-[10.5px] font-semibold text-[#D8FF3D] transition"
+              >
+                <ExpandIcon className="w-3 h-3" />
+                <span>{docked ? 'Perluas' : 'Split'}</span>
               </button>
             )}
 

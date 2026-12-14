@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-function parseRgbTriplet(str, fallback = [96, 165, 250]) {
+function parseRgbTriplet(str, fallback = [216, 255, 61]) {
   if (!str) return fallback.map((n) => n / 255);
   const parts = String(str)
     .split(',')
@@ -9,6 +9,13 @@ function parseRgbTriplet(str, fallback = [96, 165, 250]) {
     return parts.map((n) => Math.max(0, Math.min(255, n)) / 255);
   }
   return fallback.map((n) => n / 255);
+}
+
+function resolveThemeMode(themePreset) {
+  if (themePreset === 'cyber-deck') return 1.0;
+  if (themePreset === 'frosted-glass') return 2.0;
+  if (themePreset === 'obsidian-ps5') return 0.0;
+  return 3.0; // 'unrendered' default
 }
 
 const VERT_SRC = `#version 300 es
@@ -30,7 +37,31 @@ uniform vec2 uResolution;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
 uniform float uThemeMode;
+uniform float uPulse;
 out vec4 fragColor;
+
+float bayer4(vec2 fragCoord) {
+  vec2 p = mod(floor(fragCoord), 4.0);
+  int x = int(p.x);
+  int y = int(p.y);
+  int idx = x + y * 4;
+  if (idx == 0) return 0.0 / 16.0;
+  if (idx == 1) return 8.0 / 16.0;
+  if (idx == 2) return 2.0 / 16.0;
+  if (idx == 3) return 10.0 / 16.0;
+  if (idx == 4) return 12.0 / 16.0;
+  if (idx == 5) return 4.0 / 16.0;
+  if (idx == 6) return 14.0 / 16.0;
+  if (idx == 7) return 6.0 / 16.0;
+  if (idx == 8) return 3.0 / 16.0;
+  if (idx == 9) return 11.0 / 16.0;
+  if (idx == 10) return 1.0 / 16.0;
+  if (idx == 11) return 9.0 / 16.0;
+  if (idx == 12) return 15.0 / 16.0;
+  if (idx == 13) return 7.0 / 16.0;
+  if (idx == 14) return 13.0 / 16.0;
+  return 5.0 / 16.0;
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -97,6 +128,22 @@ void main() {
     col = col * scan + vec3(0.12, 0.72, 0.98) * horizon;
   }
 
+  // UNRENDERED Ordered-Dither Phosphor Mode (uThemeMode >= 2.5)
+  float unrMask = step(2.5, uThemeMode);
+  if (unrMask > 0.5) {
+    float dither = bayer4(gl_FragCoord.xy);
+    float mask = smoothstep(0.12, 0.75, silk + 0.16 * caustic);
+    float quant = step(dither, mask);
+    col = mix(col, col * (0.76 + 0.34 * quant) + vec3(0.02, 0.06, 0.01), 0.55);
+  }
+
+  // Interactive Stage Lock Radial Ripple (uPulse: 0 -> 1 over 650ms)
+  if (uPulse > 0.001 && uPulse < 0.999) {
+    float dist = length(p - vec2(0.18 * aspect, -0.02));
+    float ring = exp(-pow((dist - uPulse * 1.35) * 10.5, 2.0)) * (1.0 - uPulse);
+    col += mix(uColorA, vec3(0.85, 1.0, 0.24), 0.5) * ring * 0.34;
+  }
+
   // Procedural rising bokeh/ember particles
   vec2 gridUv = vec2(p.x * 5.2, p.y * 5.2 - uTime * 0.16);
   vec2 cell = floor(gridUv);
@@ -132,9 +179,10 @@ function compileShader(gl, type, src) {
 }
 
 export function WebGLAuroraCanvas({
-  primaryRgb = '96, 165, 250',
-  secondaryRgb = '167, 139, 250',
-  themePreset = 'obsidian-ps5',
+  primaryRgb = '216, 255, 61',
+  secondaryRgb = '136, 76, 250',
+  themePreset = 'unrendered',
+  pulseKey = '',
   paused = false,
   className = '',
 }) {
@@ -142,25 +190,32 @@ export function WebGLAuroraCanvas({
   const [fallbackMode, setFallbackMode] = useState(false);
 
   const targetColorsRef = useRef({
-    a: parseRgbTriplet(primaryRgb, [96, 165, 250]),
-    b: parseRgbTriplet(secondaryRgb, [167, 139, 250]),
+    a: parseRgbTriplet(primaryRgb, [216, 255, 61]),
+    b: parseRgbTriplet(secondaryRgb, [136, 76, 250]),
   });
   const currentColorsRef = useRef({
     a: [...targetColorsRef.current.a],
     b: [...targetColorsRef.current.b],
   });
-  const themeModeRef = useRef(themePreset === 'cyber-deck' ? 1 : themePreset === 'frosted-glass' ? 2 : 0);
+  const themeModeRef = useRef(resolveThemeMode(themePreset));
+  const pulseStartRef = useRef(0);
 
   useEffect(() => {
     targetColorsRef.current = {
-      a: parseRgbTriplet(primaryRgb, [96, 165, 250]),
-      b: parseRgbTriplet(secondaryRgb, [167, 139, 250]),
+      a: parseRgbTriplet(primaryRgb, [216, 255, 61]),
+      b: parseRgbTriplet(secondaryRgb, [136, 76, 250]),
     };
   }, [primaryRgb, secondaryRgb]);
 
   useEffect(() => {
-    themeModeRef.current = themePreset === 'cyber-deck' ? 1 : themePreset === 'frosted-glass' ? 2 : 0;
+    themeModeRef.current = resolveThemeMode(themePreset);
   }, [themePreset]);
+
+  useEffect(() => {
+    if (pulseKey) {
+      pulseStartRef.current = performance.now();
+    }
+  }, [pulseKey]);
 
   useEffect(() => {
     if (paused) return undefined;
@@ -210,6 +265,7 @@ export function WebGLAuroraCanvas({
     const uColorA = gl.getUniformLocation(program, 'uColorA');
     const uColorB = gl.getUniformLocation(program, 'uColorB');
     const uThemeMode = gl.getUniformLocation(program, 'uThemeMode');
+    const uPulse = gl.getUniformLocation(program, 'uPulse');
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -252,6 +308,10 @@ export function WebGLAuroraCanvas({
         cur.b[i] += (tgt.b[i] - cur.b[i]) * 0.06;
       }
 
+      const pulseProgress = pulseStartRef.current
+        ? Math.min(1, Math.max(0, (now - pulseStartRef.current) / 650))
+        : 0;
+
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uTime, elapsed);
@@ -259,6 +319,7 @@ export function WebGLAuroraCanvas({
       gl.uniform3f(uColorA, cur.a[0], cur.a[1], cur.a[2]);
       gl.uniform3f(uColorB, cur.b[0], cur.b[1], cur.b[2]);
       gl.uniform1f(uThemeMode, themeModeRef.current);
+      gl.uniform1f(uPulse, pulseProgress >= 1 ? 0 : pulseProgress);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       rafId = requestAnimationFrame(frame);

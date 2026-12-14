@@ -179,6 +179,37 @@ export function ControlCenterOverlay({
                       />
                     </label>
                   ))}
+
+                  {settings?.inGameAiOverlay !== false && (
+                    <div className="p-3 rounded-xl bg-[#041000]/65 border border-white/10 space-y-2">
+                      <div className="text-[11px] font-semibold text-[#DCEBD2]/85">
+                        Mode Kapsul AI In-Game (188×44)
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { id: 'stealth', label: 'Auto-Fade' },
+                          { id: 'always', label: 'Selalu Tampil' },
+                          { id: 'hidden', label: 'Sembunyikan' },
+                        ].map((m) => {
+                          const active = (settings?.inGameCapsuleMode || 'stealth') === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => onUpdateSettings({ inGameCapsuleMode: m.id })}
+                              className={`py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition ${
+                                active
+                                  ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
+                                  : 'bg-[#0D2405] border-white/10 text-[#DCEBD2]/75 hover:border-[#D8FF3D]/45'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

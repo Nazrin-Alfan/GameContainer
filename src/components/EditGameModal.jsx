@@ -231,18 +231,22 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl bg-[#121620] border border-white/14 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+      <div className="unr-modal-panel w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
+        <span className="unr-corner unr-corner--tl" />
+        <span className="unr-corner unr-corner--tr" />
+        <span className="unr-corner unr-corner--bl" />
+        <span className="unr-corner unr-corner--br" />
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
           <div className="flex items-center gap-4">
-            <h2 className="text-lg font-bold text-[#F3F5F9]">Edit Game</h2>
-            <div className="flex rounded-lg bg-[#0B0D12] p-1 border border-white/10">
+            <h2 className="unr-tech text-sm text-white">EDIT GAME</h2>
+            <div className="flex rounded-lg bg-[#041000] p-1 border border-[#D8FF3D]/20">
               <button
                 type="button"
                 onClick={() => setActiveTab('details')}
                 className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'details' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-[#F3F5F9]'
+                  activeTab === 'details' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
                 }`}
               >
                 Detail & Launch
@@ -251,7 +255,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                 type="button"
                 onClick={() => setActiveTab('metadata')}
                 className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'metadata' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-[#F3F5F9]'
+                  activeTab === 'metadata' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
                 }`}
               >
                 Pilih Metadata
@@ -260,7 +264,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                 type="button"
                 onClick={() => setActiveTab('artwork')}
                 className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'artwork' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-[#F3F5F9]'
+                  activeTab === 'artwork' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
                 }`}
               >
                 Cover & Hero Picker
@@ -271,7 +275,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#8B98B0] hover:text-[#F3F5F9] hover:bg-white/8 transition"
+            className="p-1.5 rounded-lg text-[#DCEBD2]/65 hover:text-white hover:bg-white/8 transition"
             aria-label="Tutup"
           >
             <CloseIcon className="w-4 h-4" />
@@ -283,83 +287,83 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
           {activeTab === 'details' ? (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Nama Game</label>
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Nama Game</label>
                 <input
                   type="text"
                   value={form.name || ''}
                   onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#041000] border border-white/12 text-sm text-white focus:outline-none focus:border-[#D8FF3D]"
                   required
                 />
               </div>
 
               {form.launchType === 'uri' ? (
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Launch URI</label>
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Launch URI</label>
                   <input
                     type="text"
                     value={form.launchUri || ''}
                     onChange={(e) => setForm((p) => ({ ...p, launchUri: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/12 text-sm font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#041000] border border-white/12 text-sm font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                 </div>
               ) : (
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Executable Path</label>
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Executable Path</label>
                   <input
                     type="text"
                     value={form.path || ''}
                     onChange={(e) => setForm((p) => ({ ...p, path: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/12 text-sm font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#041000] border border-white/12 text-sm font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
-                  Launch Arguments (opsional, contoh: <code className="text-[#7AB0FF]">-fullscreen -dx12</code>)
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
+                  Launch Arguments (opsional, contoh: <code className="text-[#D8FF3D]">-fullscreen -dx12</code>)
                 </label>
                 <input
                   type="text"
                   value={form.launchArgs || ''}
                   onChange={(e) => setForm((p) => ({ ...p, launchArgs: e.target.value }))}
                   placeholder="-windowed -skipintro"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/12 text-sm font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#041000] border border-white/12 text-sm font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
-                    Working Directory (<code className="text-[#7AB0FF]">installDir</code>)
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
+                    Working Directory (<code className="text-[#D8FF3D]">installDir</code>)
                   </label>
                   <input
                     type="text"
                     value={form.installDir || ''}
                     onChange={(e) => setForm((p) => ({ ...p, installDir: e.target.value }))}
                     placeholder="Folder instalasi game..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
-                    Proses Game yang Dipantau (<code className="text-[#7AB0FF]">.exe</code>)
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
+                    Proses Game yang Dipantau (<code className="text-[#D8FF3D]">.exe</code>)
                   </label>
                   <input
                     type="text"
                     value={form.processName || ''}
                     onChange={(e) => setForm((p) => ({ ...p, processName: e.target.value }))}
                     placeholder="Contoh: VALORANT-Win64-Shipping.exe"
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
-                  <p className="text-[11px] text-[#8B98B0] mt-1">
+                  <p className="text-[11px] text-[#DCEBD2]/65 mt-1">
                     Penting untuk game via Riot/Rockstar launcher agar playtime tetap terhitung saat launcher menutup diri.
                   </p>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Kategori / Tag Custom</label>
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Kategori / Tag Custom</label>
                 <div className="flex gap-2 mb-2.5">
                   <input
                     type="text"
@@ -372,12 +376,12 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                       }
                     }}
                     placeholder="Tambah tag (mis. RPG, Co-op, Indie)..."
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                   <button
                     type="button"
                     onClick={addTag}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-sm font-medium text-[#F3F5F9]"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-sm font-medium text-white"
                   >
                     <PlusIcon className="w-4 h-4" />
                     Tambah
@@ -388,7 +392,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                   {form.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#5B9BFF]/15 text-[#7AB0FF] border border-[#5B9BFF]/30"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#D8FF3D]/15 text-[#D8FF3D] border border-[#D8FF3D]/30"
                     >
                       #{tag}
                       <button
@@ -402,7 +406,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                     </span>
                   ))}
                   {form.tags.length === 0 && (
-                    <span className="text-xs text-[#8B98B0]">Belum ada tag custom.</span>
+                    <span className="text-xs text-[#DCEBD2]/65">Belum ada tag custom.</span>
                   )}
                 </div>
               </div>
@@ -414,7 +418,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border transition ${
                     form.favorite
                       ? 'bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/35'
-                      : 'bg-[#1A202E] text-[#A6B0C3] border-white/10 hover:text-[#F3F5F9]'
+                      : 'bg-[#12340A] text-[#DCEBD2]/80 border-white/10 hover:text-white'
                   }`}
                 >
                   <StarIcon filled={form.favorite} className="w-4 h-4" />
@@ -425,15 +429,15 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
           ) : activeTab === 'metadata' ? (
             <div className="space-y-5">
               {/* Source & Search Controls */}
-              <div className="p-4 rounded-xl bg-[#0B0D12] border border-white/10 space-y-3">
+              <div className="p-4 rounded-xl bg-[#041000] border border-white/10 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-semibold text-[#F3F5F9]">Cari & Pilih Game Resmi</h3>
-                    <p className="text-[11px] text-[#8B98B0]">
+                    <h3 className="text-xs font-semibold text-white">Cari & Pilih Game Resmi</h3>
+                    <p className="text-[11px] text-[#DCEBD2]/65">
                       Cocok untuk game dengan nama folder/exe singkat (mis. P3R → Persona 3 Reload).
                     </p>
                   </div>
-                  <div className="flex rounded-xl bg-[#121620] p-1 border border-white/10">
+                  <div className="flex rounded-xl bg-[#0D2405] p-1 border border-white/10">
                     {[
                       { id: 'steam', label: 'Steam (Gratis)' },
                       { id: 'igdb', label: 'IGDB (Konsol & PC)' },
@@ -448,7 +452,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                           setMetaNotice({ message: '', missingKey: '' });
                         }}
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                          metaSource === src.id ? 'bg-[#2563EB] text-white' : 'text-[#8B98B0] hover:text-[#F3F5F9]'
+                          metaSource === src.id ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
                         }`}
                       >
                         {src.label}
@@ -459,7 +463,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
 
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <SearchIcon className="w-4 h-4 text-[#8B98B0] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <SearchIcon className="w-4 h-4 text-[#DCEBD2]/65 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={metaQuery}
@@ -471,27 +475,27 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                         }
                       }}
                       placeholder="Ketik judul resmi game (mis. Persona 3 Reload)..."
-                      className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-[#121620] border border-white/12 text-sm text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-[#0D2405] border border-white/12 text-sm text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={handleSearchMetadata}
                     disabled={metaSearching}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-xs font-semibold text-white transition"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-60 text-xs font-semibold text-white transition"
                   >
                     <SearchIcon className="w-3.5 h-3.5" />
                     {metaSearching ? 'Mencari...' : 'Cari Game'}
                   </button>
                 </div>
 
-                <div className="flex flex-wrap gap-4 pt-1 text-xs text-[#A6B0C3]">
+                <div className="flex flex-wrap gap-4 pt-1 text-xs text-[#DCEBD2]/80">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={replaceArtwork}
                       onChange={(e) => setReplaceArtwork(e.target.checked)}
-                      className="rounded border-white/20 bg-[#121620] text-[#2563EB]"
+                      className="rounded border-white/20 bg-[#0D2405] accent-[#D8FF3D] text-[#D8FF3D]"
                     />
                     Terapkan Cover, Hero &amp; Logo sekaligus
                   </label>
@@ -500,7 +504,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                       type="checkbox"
                       checked={replaceTitle}
                       onChange={(e) => setReplaceTitle(e.target.checked)}
-                      className="rounded border-white/20 bg-[#121620] text-[#2563EB]"
+                      className="rounded border-white/20 bg-[#0D2405] accent-[#D8FF3D] text-[#D8FF3D]"
                     />
                     Ganti nama game dengan judul resmi
                   </label>
@@ -560,7 +564,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                     return (
                       <div
                         key={`${cand.source}-${cand.id}`}
-                        className="flex gap-3 p-2.5 rounded-xl bg-[#0B0D12] border border-white/10 hover:border-[#60A5FA]/60 transition"
+                        className="flex gap-3 p-2.5 rounded-xl bg-[#041000] border border-white/10 hover:border-[#D8FF3D]/60 transition"
                       >
                         <div className="w-14 aspect-[2/3] rounded-lg overflow-hidden bg-[#181E2B] shrink-0 border border-white/8">
                           {showThumb ? (
@@ -574,21 +578,21 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[10px] text-[#8B98B0]">
+                            <div className="w-full h-full flex items-center justify-center text-[10px] text-[#DCEBD2]/65">
                               No Art
                             </div>
                           )}
                         </div>
                         <div className="flex-1 min-w-0 flex flex-col justify-between">
                           <div>
-                            <div className="text-xs font-semibold text-[#F3F5F9] line-clamp-2">{cand.name}</div>
-                            <div className="text-[11px] text-[#8B98B0] mt-0.5 truncate">{cand.subtitle}</div>
+                            <div className="text-xs font-semibold text-white line-clamp-2">{cand.name}</div>
+                            <div className="text-[11px] text-[#DCEBD2]/65 mt-0.5 truncate">{cand.subtitle}</div>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleApplyCandidate(cand)}
                             disabled={Boolean(applyingCandidateId)}
-                            className="mt-2 w-full px-2.5 py-1.5 rounded-lg bg-[#2563EB]/90 hover:bg-[#2563EB] disabled:opacity-60 text-[11px] font-semibold text-white transition"
+                            className="mt-2 w-full px-2.5 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801]/90 hover:bg-[#D8FF3D] text-[#071801] disabled:opacity-60 text-[11px] font-semibold text-white transition"
                           >
                             {isApplying ? 'Mengambil...' : 'Pilih & Terapkan'}
                           </button>
@@ -600,27 +604,27 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
               )}
 
               {/* Manual Metadata Editor */}
-              <div className="p-4 rounded-xl bg-[#0B0D12] border border-white/10 space-y-3">
+              <div className="p-4 rounded-xl bg-[#041000] border border-white/10 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#F3F5F9]">Editor Metadata Manual</h3>
-                  <span className="text-[11px] text-[#8B98B0]">
+                  <h3 className="text-xs font-semibold text-white">Editor Metadata Manual</h3>
+                  <span className="text-[11px] text-[#DCEBD2]/65">
                     {(form.metadata?.screenshots || []).length} screenshot tersimpan
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-1">
-                    <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">Genre (pisahkan koma)</label>
+                    <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">Genre (pisahkan koma)</label>
                     <input
                       type="text"
                       value={genresText}
                       onChange={(e) => setGenresText(e.target.value)}
                       placeholder="RPG, Action, Adventure"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">Tanggal Rilis</label>
+                    <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">Tanggal Rilis</label>
                     <input
                       type="text"
                       value={form.metadata?.released || ''}
@@ -631,11 +635,11 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                         }))
                       }
                       placeholder="2024-02-02"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">Rating / Skor (0-100)</label>
+                    <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">Rating / Skor (0-100)</label>
                     <input
                       type="number"
                       min="0"
@@ -648,13 +652,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                         }))
                       }
                       placeholder="88"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">URL Trailer (.m3u8 / .mp4 / YouTube)</label>
+                  <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">URL Trailer (.m3u8 / .mp4 / YouTube)</label>
                   <input
                     type="text"
                     value={form.metadata?.trailerUrl || ''}
@@ -665,12 +669,12 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                       }))
                     }
                     placeholder="https://video.akamai.steamstatic.com/.../hls_264_master.m3u8"
-                    className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-[#A6B0C3] mb-1">Deskripsi Game</label>
+                  <label className="block text-[11px] font-medium text-[#DCEBD2]/80 mb-1">Deskripsi Game</label>
                   <textarea
                     rows={3}
                     value={form.metadata?.description || ''}
@@ -681,7 +685,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                       }))
                     }
                     placeholder="Ringkasan singkat cerita atau gameplay game..."
-                    className="w-full px-3 py-2 rounded-lg bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA] resize-y"
+                    className="w-full px-3 py-2 rounded-lg bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D] resize-y"
                   />
                 </div>
               </div>
@@ -689,51 +693,51 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
           ) : (
             <div className="space-y-5">
               {/* Preview Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-[#0B0D12] border border-white/10">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-[#041000] border border-white/10">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-[#A6B0C3]">Cover Poster (2:3)</span>
+                    <span className="text-xs font-semibold text-[#DCEBD2]/80">Cover Poster (2:3)</span>
                     <button
                       type="button"
                       onClick={() => setArtTarget('cover')}
                       className={`text-[11px] px-2 py-0.5 rounded font-semibold ${
-                        artTarget === 'cover' ? 'bg-[#2563EB] text-white' : 'bg-[#1A202E] text-[#A6B0C3]'
+                        artTarget === 'cover' ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'bg-[#12340A] text-[#DCEBD2]/80'
                       }`}
                     >
                       {artTarget === 'cover' ? 'Target Aktif' : 'Pilih'}
                     </button>
                   </div>
-                  <div className={`w-28 aspect-[2/3] rounded-lg overflow-hidden border ${artTarget === 'cover' ? 'border-[#60A5FA]' : 'border-white/12'}`}>
+                  <div className={`w-28 aspect-[2/3] rounded-lg overflow-hidden border ${artTarget === 'cover' ? 'border-[#D8FF3D]' : 'border-white/12'}`}>
                     <GameCover game={form} variant="cover" />
                   </div>
                 </div>
 
                 <div className="sm:col-span-2">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-[#A6B0C3]">Hero Banner (16:9)</span>
+                    <span className="text-xs font-semibold text-[#DCEBD2]/80">Hero Banner (16:9)</span>
                     <button
                       type="button"
                       onClick={() => setArtTarget('hero')}
                       className={`text-[11px] px-2 py-0.5 rounded font-semibold ${
-                        artTarget === 'hero' ? 'bg-[#2563EB] text-white' : 'bg-[#1A202E] text-[#A6B0C3]'
+                        artTarget === 'hero' ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'bg-[#12340A] text-[#DCEBD2]/80'
                       }`}
                     >
                       {artTarget === 'hero' ? 'Target Aktif' : 'Pilih'}
                     </button>
                   </div>
-                  <div className={`w-full max-w-sm aspect-video rounded-lg overflow-hidden border ${artTarget === 'hero' ? 'border-[#60A5FA]' : 'border-white/12'}`}>
+                  <div className={`w-full max-w-sm aspect-video rounded-lg overflow-hidden border ${artTarget === 'hero' ? 'border-[#D8FF3D]' : 'border-white/12'}`}>
                     <GameCover game={form} variant="hero" />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-[#A6B0C3]">Logo PNG</span>
+                    <span className="text-xs font-semibold text-[#DCEBD2]/80">Logo PNG</span>
                     <button
                       type="button"
                       onClick={() => setArtTarget('logo')}
                       className={`text-[11px] px-2 py-0.5 rounded font-semibold ${
-                        artTarget === 'logo' ? 'bg-[#2563EB] text-white' : 'bg-[#1A202E] text-[#A6B0C3]'
+                        artTarget === 'logo' ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'bg-[#12340A] text-[#DCEBD2]/80'
                       }`}
                     >
                       {artTarget === 'logo' ? 'Target Aktif' : 'Pilih'}
@@ -741,13 +745,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                   </div>
                   <div
                     className={`w-full aspect-video rounded-lg overflow-hidden border bg-[#141925] flex items-center justify-center p-2 ${
-                      artTarget === 'logo' ? 'border-[#60A5FA]' : 'border-white/12'
+                      artTarget === 'logo' ? 'border-[#D8FF3D]' : 'border-white/12'
                     }`}
                   >
                     {form.logo ? (
                       <img src={form.logo} alt="Logo preview" className="max-w-full max-h-full object-contain" />
                     ) : (
-                      <span className="text-[11px] text-[#8B98B0] text-center">Belum ada Logo PNG</span>
+                      <span className="text-[11px] text-[#DCEBD2]/65 text-center">Belum ada Logo PNG</span>
                     )}
                   </div>
                 </div>
@@ -758,13 +762,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                 <button
                   type="button"
                   onClick={handlePickLocal}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-semibold text-[#F3F5F9]"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-white"
                 >
                   <FolderIcon className="w-4 h-4" />
                   Pilih Gambar Lokal ({artTarget === 'cover' ? 'Cover' : artTarget === 'hero' ? 'Hero' : 'Logo'})
                 </button>
 
-                <div className="flex rounded-xl bg-[#0B0D12] p-1 border border-white/10">
+                <div className="flex rounded-xl bg-[#041000] p-1 border border-white/10">
                   {[
                     { id: 'steam', label: 'Steam (Gratis)' },
                     { id: 'igdb', label: 'IGDB' },
@@ -777,7 +781,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                       type="button"
                       onClick={() => setArtSource(src.id)}
                       className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
-                        artSource === src.id ? 'bg-[#2563EB] text-white' : 'text-[#A6B0C3] hover:text-white'
+                        artSource === src.id ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'text-[#DCEBD2]/80 hover:text-white'
                       }`}
                     >
                       {src.label}
@@ -796,13 +800,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                     if (e.key === 'Enter') handleSearch(e);
                   }}
                   placeholder="Cari judul game..."
-                  className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                  className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white focus:outline-none focus:border-[#D8FF3D]"
                 />
                 {artSource === 'google' && (
                   <select
                     value={orientation}
                     onChange={(e) => setOrientation(e.target.value)}
-                    className="px-3 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs text-[#F3F5F9]"
+                    className="px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white"
                   >
                     <option value="portrait">Portrait</option>
                     <option value="landscape">Landscape</option>
@@ -813,7 +817,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                   type="button"
                   onClick={handleSearch}
                   disabled={searching}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-semibold text-white disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] disabled:opacity-60"
                 >
                   <SearchIcon className="w-3.5 h-3.5" />
                   {searching ? 'Mencari...' : 'Cari'}
@@ -821,13 +825,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
               </div>
 
               {artNotice.message && (
-                <div className="flex items-center justify-between p-3 rounded-xl bg-[#1A202E] border border-[#FBBF24]/30 text-xs text-[#FBBF24]">
+                <div className="flex items-center justify-between p-3 rounded-xl bg-[#12340A] border border-[#FBBF24]/30 text-xs text-[#FBBF24]">
                   <span>{artNotice.message}</span>
                   {artNotice.missingKey && (
                     <button
                       type="button"
                       onClick={onOpenSettings}
-                      className="px-3 py-1 rounded-lg bg-[#F3F5F9] text-[#0B0D12] font-semibold"
+                      className="px-3 py-1 rounded-lg bg-[#D8FF3D] text-[#071801] font-semibold"
                     >
                       Buka Settings
                     </button>
@@ -846,7 +850,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                         type="button"
                         onClick={() => handleSelectOnlineImage(item.url)}
                         disabled={Boolean(cachingUrl)}
-                        className="group relative rounded-xl overflow-hidden bg-[#0B0D12] border border-white/10 hover:border-[#60A5FA] text-left transition"
+                        className="group relative rounded-xl overflow-hidden bg-[#041000] border border-white/10 hover:border-[#D8FF3D] text-left transition"
                       >
                         <img
                           src={item.thumb}
@@ -862,7 +866,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
                           </div>
                         )}
                         {item.width && item.height && (
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-[#A6B0C3]">
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-[#DCEBD2]/80">
                             {item.width}×{item.height}
                           </span>
                         )}
@@ -878,13 +882,13 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-sm font-medium text-[#A6B0C3] hover:text-[#F3F5F9]"
+              className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#F3F5F9] hover:bg-white text-sm font-bold text-[#0B0D12]"
+              className="px-5 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801] shadow-[2px_2px_0_#020800]"
             >
               Simpan Perubahan
             </button>

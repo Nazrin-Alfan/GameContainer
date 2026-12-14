@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { CloseIcon, NoteIcon } from './Icons.jsx';
+import { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { CloseIcon, NoteIcon, SmartphoneIcon } from './Icons.jsx';
 
 function renderInlineText(text = '') {
   const parts = String(text || '').split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
@@ -25,10 +26,13 @@ function renderInlineText(text = '') {
   });
 }
 
-function LoreFormattedContent({ content = '' }) {
+function LoreFormattedContent({ content = '', size = 'base', mono = false }) {
   const lines = String(content || '').split(/\r?\n/);
   const blocks = [];
   let inSummaryBox = false;
+  const textSizeClass =
+    size === 'sm' ? 'text-[12.5px] leading-[1.65]' : size === 'lg' ? 'text-[16px] leading-[1.82]' : 'text-[14px] leading-[1.75]';
+  const fontClass = mono ? 'unr-terminal text-[18px] leading-[1.45]' : textSizeClass;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
@@ -76,7 +80,7 @@ function LoreFormattedContent({ content = '' }) {
       blocks.push(
         <div
           key={`li-${i}`}
-          className={`flex items-start gap-2 text-[13.5px] leading-relaxed ${
+          className={`flex items-start gap-2 ${fontClass} ${
             inSummaryBox ? 'text-[#F1FFE0]' : 'text-[#DCEBD2]'
           }`}
         >
@@ -90,7 +94,7 @@ function LoreFormattedContent({ content = '' }) {
     blocks.push(
       <p
         key={`p-${i}`}
-        className={`text-[14px] leading-[1.75] ${
+        className={`${fontClass} ${
           inSummaryBox ? 'text-[#F1FFE0] font-medium' : 'text-[#DCEBD2]'
         }`}
       >
@@ -104,20 +108,62 @@ function LoreFormattedContent({ content = '' }) {
 
 export function LoreReaderModal({ entry, onClose, onDelete }) {
   const [copied, setCopied] = useState(false);
+  const [fontScale, setFontScale] = useState('base'); // 'sm' | 'base' | 'lg'
+  const [monoFont, setMonoFont] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [mobileStatus, setMobileStatus] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [enablingMobile, setEnablingMobile] = useState(false);
+
+  const loadQrState = useCallback(async () => {
+    if (!entry || !window.api?.mobileGetStatus) return;
+    try {
+      const st = await window.api.mobileGetStatus();
+      setMobileStatus(st || null);
+      if (st?.running && st?.recommendedUrl) {
+        const targetUrl = `${st.recommendedUrl}&tab=lore&gameId=${encodeURIComponent(
+          entry.gameId || 'global'
+        )}&loreId=${encodeURIComponent(entry.id || '')}`;
+        const url = await QRCode.toDataURL(targetUrl, {
+          width: 176,
+          margin: 1,
+          color: { dark: '#071801', light: '#D8FF3D' },
+        });
+        setQrDataUrl(url);
+      } else {
+        setQrDataUrl('');
+      }
+    } catch {
+      setQrDataUrl('');
+    }
+  }, [entry]);
+
+  useEffect(() => {
+    setQrOpen(false);
+    setQrDataUrl('');
+  }, [entry?.id]);
+
+  useEffect(() => {
+    if (!qrOpen) return;
+    loadQrState();
+  }, [qrOpen, loadQrState]);
 
   useEffect(() => {
     if (!entry) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose?.();
+        if (qrOpen) setQrOpen(false);
+        else onClose?.();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [entry, onClose]);
+  }, [entry, qrOpen, onClose]);
 
   if (!entry) return null;
+
+  const captureSrc = entry.imageDataUrl || entry.captureUrl || entry.screenshotUrl || '';
 
   const handleCopy = async () => {
     try {
@@ -136,10 +182,17 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[86vh] rounded-[12px] bg-[#061402] border border-[#D8FF3D]/45 shadow-2xl flex flex-col overflow-hidden"
+        className={`unr-modal-panel relative w-full ${
+          captureSrc ? 'max-w-5xl' : 'max-w-2xl'
+        } max-h-[86vh] flex flex-col overflow-hidden`}
       >
+        <span className="unr-corner unr-corner--tl" />
+        <span className="unr-corner unr-corner--tr" />
+        <span className="unr-corner unr-corner--bl" />
+        <span className="unr-corner unr-corner--br" />
+
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-white/10 bg-[#0D2405]/85 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-b border-white/10 bg-[#0D2405]/85 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#884CFA]/20 border border-[#884CFA]/55 flex items-center justify-center text-[#C7A6FF] shrink-0">
               <NoteIcon className="w-4 h-4" />
@@ -152,7 +205,52 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0 relative">
+            {/* Reader Typography Controls */}
+            <div className="flex items-center rounded-lg bg-[#041000] border border-white/10 p-0.5">
+              <button
+                type="button"
+                onClick={() => setFontScale((s) => (s === 'lg' ? 'base' : 'sm'))}
+                className="px-2 py-0.5 text-[11px] font-bold text-[#DCEBD2] hover:text-[#D8FF3D]"
+                title="Perkecil Teks"
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale((s) => (s === 'sm' ? 'base' : 'lg'))}
+                className="px-2 py-0.5 text-[11px] font-bold text-[#DCEBD2] hover:text-[#D8FF3D]"
+                title="Perbesar Teks"
+              >
+                A+
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonoFont((m) => !m)}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  monoFont ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
+                }`}
+                title="Ganti Sans / Terminal"
+              >
+                {monoFont ? 'TERM' : 'SANS'}
+              </button>
+            </div>
+
+            {window.api?.mobileGetStatus && (
+              <button
+                type="button"
+                onClick={() => setQrOpen((o) => !o)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                  qrOpen
+                    ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
+                    : 'bg-[#D8FF3D]/14 border-[#D8FF3D]/50 text-[#D8FF3D] hover:bg-[#D8FF3D]/24'
+                }`}
+              >
+                <SmartphoneIcon className="w-3.5 h-3.5" />
+                Baca di HP
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleCopy}
@@ -187,12 +285,65 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
             >
               <CloseIcon className="w-4 h-4" />
             </button>
+
+            {qrOpen && (
+              <div className="unr-modal-panel absolute right-0 top-10 w-72 p-4 z-50 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="unr-kicker text-[7.5px] text-[#D8FF3D]">HANDOFF KE HP</span>
+                  {mobileStatus?.pin && (
+                    <span className="unr-terminal text-sm text-[#D8FF3D]">PIN: {mobileStatus.pin}</span>
+                  )}
+                </div>
+                {mobileStatus?.running && qrDataUrl ? (
+                  <>
+                    <img src={qrDataUrl} alt="QR Baca di HP" className="w-40 h-40 mx-auto rounded-lg border border-[#D8FF3D]" />
+                    <p className="text-[11px] text-[#DCEBD2]/75 text-center">
+                      Scan QR dengan kamera HP untuk langsung membaca lore ini.
+                    </p>
+                  </>
+                ) : (
+                  <div className="space-y-2 text-center">
+                    <p className="text-[11px] text-[#DCEBD2]/70">
+                      Server Wi-Fi Companion belum menyala.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={enablingMobile}
+                      onClick={async () => {
+                        if (!window.api?.mobileSetConfig) return;
+                        setEnablingMobile(true);
+                        try {
+                          await window.api.mobileSetConfig({ enabled: true });
+                          await loadQrState();
+                        } finally {
+                          setEnablingMobile(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-xs font-extrabold"
+                    >
+                      {enablingMobile ? 'Menyalakan...' : 'Aktifkan Server Wi-Fi'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 bg-[#071801]/95">
-          <LoreFormattedContent content={entry.content} />
+        {/* Dual-Pane Body when original capture exists, otherwise Editorial Single-Pane */}
+        <div className={`flex-1 min-h-0 ${captureSrc ? 'grid grid-cols-1 md:grid-cols-2' : 'flex flex-col'}`}>
+          {captureSrc && (
+            <div className="bg-[#041000] border-b md:border-b-0 md:border-r border-white/10 p-4 flex items-center justify-center overflow-auto">
+              <img
+                src={captureSrc}
+                alt={`Cuplikan asli ${entry.title}`}
+                className="max-w-full max-h-[64vh] rounded-lg object-contain border border-white/15"
+              />
+            </div>
+          )}
+          <div className="flex-1 overflow-y-auto px-6 py-5 bg-[#071801]/95">
+            <LoreFormattedContent content={entry.content} size={fontScale} mono={monoFont} />
+          </div>
         </div>
       </div>
     </div>

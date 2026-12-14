@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import QRCode from 'qrcode';
 import {
   ChevronLeftIcon,
   CloseIcon,
@@ -7,10 +8,13 @@ import {
   EditIcon,
   FolderIcon,
   MapIcon,
+  MoreHorizontalIcon,
+  NoteIcon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
   ShieldIcon,
+  SmartphoneIcon,
   SparklesIcon,
   StarIcon,
   TrashIcon,
@@ -22,6 +26,7 @@ import { InteractiveMapPanel } from './InteractiveMapPanel.jsx';
 import { LoreReaderModal } from './LoreReaderModal.jsx';
 import { TrailerBackdrop } from './TrailerBackdrop.jsx';
 import { WebGLAuroraCanvas } from './WebGLAuroraCanvas.jsx';
+import { findNextSpatialTarget } from '../hooks/useSpatialNav.js';
 import {
   formatLastPlayed,
   formatPlaytime,
@@ -30,12 +35,18 @@ import {
   sourceDisplayName,
 } from '../utils/format.js';
 
+const DETAIL_TABS = [
+  { id: 'overview', kicker: '01 //', label: 'Ikhtisar & Media' },
+  { id: 'journal', kicker: '02 //', label: 'Jurnal & Lore Codex' },
+  { id: 'system', kicker: '03 //', label: 'Bedah Sistem & REA' },
+];
+
 export function GameDetailView({
   game,
   isRunning,
   anyGameRunning = false,
   isSuspended = false,
-  themePreset = 'obsidian-ps5',
+  themePreset = 'unrendered',
   ambientPalette,
   autoPlayTrailers = true,
   focusedActionIndex = 0,
@@ -52,6 +63,7 @@ export function GameDetailView({
   onOpenOptimizer,
   onAskAi,
   onAskAiPrompt,
+  onOpenMap,
   autoOpenMapSignal = 0,
   onToggleAiOverlay,
   onToggleLiveStateReader,
@@ -61,6 +73,8 @@ export function GameDetailView({
   onDismissCrash,
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState(null);
   const [trailerMuted, setTrailerMuted] = useState(true);
   const [trailerPaused, setTrailerPaused] = useState(false);
@@ -79,12 +93,28 @@ export function GameDetailView({
   const [loreEntries, setLoreEntries] = useState([]);
   const [readerLoreEntry, setReaderLoreEntry] = useState(null);
   const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [notes, setNotes] = useState({ text: '', checklist: [] });
+  const [newCheckText, setNewCheckText] = useState('');
+  const [mobileStatus, setMobileStatus] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [enablingMobile, setEnablingMobile] = useState(false);
+  const detailRootRef = useRef(null);
+
+  const isOnlineGame = game ? isLikelyOnlineGame(game) : false;
+  const safetyAllowed = safetyVerdict ? Boolean(safetyVerdict.allowed) : !isOnlineGame;
+  const liveStateActive = Boolean(game && safetyAllowed && game.liveStateReaderEnabled);
 
   useEffect(() => {
     setLogoFailed(false);
     setLightboxIdx(null);
     setTrailerPaused(false);
   }, [game?.id, game?.logo]);
+
+  useEffect(() => {
+    setActiveTab('overview');
+    setMoreMenuOpen(false);
+    setMapModalOpen(false);
+  }, [game?.id]);
 
   useEffect(() => {
     if (!game?.id) {
@@ -127,18 +157,6 @@ export function GameDetailView({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [lightboxIdx, game]);
 
-  if (!game) return null;
-
-  const focusCls = (idx) => (showFocusRing && focusedActionIndex === idx ? 'gp-focus' : '');
-  const genres = game.metadata?.genres || [];
-  const screenshots = game.metadata?.screenshots || [];
-  const trailerUrl = game.metadata?.trailerUrl || '';
-  const showLogo = Boolean(game.logo) && !logoFailed;
-  const isOnlineGame = isLikelyOnlineGame(game);
-  const safetyAllowed = safetyVerdict ? Boolean(safetyVerdict.allowed) : !isOnlineGame;
-  const liveStateActive = Boolean(safetyAllowed && game.liveStateReaderEnabled);
-  const lockReasonText = safetyVerdict?.reasons?.join(' • ') || 'Game online atau memiliki anti-cheat';
-
   useEffect(() => {
     setAnalysisProgress(null);
     setRecapData(null);
@@ -146,6 +164,7 @@ export function GameDetailView({
     setRecapError('');
     setLocalCrashReport(null);
     setCrashCheckMsg('');
+    setNotes({ text: '', checklist: [] });
     if (!game?.id) return undefined;
     let alive = true;
     window.api
@@ -169,29 +188,75 @@ export function GameDetailView({
         if (alive && Array.isArray(list)) setLoreEntries(list);
       })
       .catch(() => {});
+    window.api
+      .notesLoad?.(game.id)
+      .then((loaded) => {
+        if (alive && loaded) {
+          setNotes({
+            text: loaded.text || '',
+            checklist: Array.isArray(loaded.checklist) ? loaded.checklist : [],
+          });
+        }
+      })
+      .catch(() => {});
     const unsubLore = window.api.onLoreArchiveUpdated?.((payload) => {
       if (!alive || !Array.isArray(payload?.entries)) return;
       if (payload.gameId === game.id) {
         setLoreEntries(payload.entries);
       }
     });
+    const unsubNotes = window.api.onNotesUpdated?.((payload) => {
+      if (!alive || !payload?.notes) return;
+      if (payload.gameId === game.id) {
+        setNotes({
+          text: payload.notes.text || '',
+          checklist: Array.isArray(payload.notes.checklist) ? payload.notes.checklist : [],
+        });
+      }
+    });
     return () => {
       alive = false;
       unsubLore?.();
+      unsubNotes?.();
     };
   }, [game?.id]);
 
-  useEffect(() => {
-    setMapModalOpen(false);
+  // Mobile Companion QR Handoff state when viewing Journal & Lore tab
+  const refreshMobileQr = useCallback(async () => {
+    if (!game?.id || !window.api?.mobileGetStatus) return;
+    try {
+      const st = await window.api.mobileGetStatus();
+      setMobileStatus(st || null);
+      if (st?.running && st?.recommendedUrl) {
+        const handoffUrl = `${st.recommendedUrl}&tab=lore&gameId=${encodeURIComponent(game.id)}`;
+        const url = await QRCode.toDataURL(handoffUrl, {
+          width: 176,
+          margin: 1,
+          color: { dark: '#071801', light: '#D8FF3D' },
+        });
+        setQrDataUrl(url);
+      } else {
+        setQrDataUrl('');
+      }
+    } catch {
+      setQrDataUrl('');
+    }
   }, [game?.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'journal') return undefined;
+    refreshMobileQr();
+    const unsub = window.api.onMobileStatusChanged?.(() => {
+      refreshMobileQr();
+    });
+    return () => unsub?.();
+  }, [activeTab, refreshMobileQr]);
 
   useEffect(() => {
     if (autoOpenMapSignal > 0 && game?.id) {
       setMapModalOpen(true);
     }
   }, [autoOpenMapSignal, game?.id]);
-
-  const activeCrashReport = crashReport || localCrashReport;
 
   useEffect(() => {
     const unsub = window.api.onStateAnalysisProgress((ev) => {
@@ -239,8 +304,92 @@ export function GameDetailView({
     };
   }, [game?.id, liveStateActive]);
 
+  // 2D Spatial Navigation + LB/RB sub-tab switching inside Game Detail
+  useEffect(() => {
+    const onDetailNav = (e) => {
+      const action = e?.detail?.action;
+      if (!action || mapModalOpen || readerLoreEntry || lightboxIdx !== null) return;
+      if (action === 'prevTab' || action === 'nextTab') {
+        setActiveTab((cur) => {
+          const idx = DETAIL_TABS.findIndex((t) => t.id === cur);
+          const next =
+            action === 'nextTab'
+              ? (idx + 1) % DETAIL_TABS.length
+              : (idx - 1 + DETAIL_TABS.length) % DETAIL_TABS.length;
+          return DETAIL_TABS[next].id;
+        });
+        return;
+      }
+      const root = detailRootRef.current;
+      if (!root) return;
+      if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        const activeEl = document.activeElement;
+        const target = findNextSpatialTarget(
+          root,
+          root.contains(activeEl) ? activeEl : null,
+          action,
+          '[data-nav-item]:not([disabled])'
+        );
+        if (target) {
+          target.focus();
+          target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        }
+        return;
+      }
+      if (action === 'confirm') {
+        const activeEl = document.activeElement;
+        if (activeEl && root.contains(activeEl) && typeof activeEl.click === 'function') {
+          activeEl.click();
+        } else if (game?.id) {
+          onLaunch?.(game.id);
+        }
+      }
+    };
+
+    const onWindowClick = () => setMoreMenuOpen(false);
+    window.addEventListener('gc-detail-nav', onDetailNav);
+    window.addEventListener('click', onWindowClick);
+    return () => {
+      window.removeEventListener('gc-detail-nav', onDetailNav);
+      window.removeEventListener('click', onWindowClick);
+    };
+  }, [game?.id, lightboxIdx, mapModalOpen, onLaunch, readerLoreEntry]);
+
+  if (!game) return null;
+
+  const focusCls = (idx) => (showFocusRing && focusedActionIndex === idx ? 'gp-focus' : '');
+  const genres = game.metadata?.genres || [];
+  const screenshots = game.metadata?.screenshots || [];
+  const trailerUrl = game.metadata?.trailerUrl || '';
+  const showLogo = Boolean(game.logo) && !logoFailed;
+  const lockReasonText = safetyVerdict?.reasons?.join(' • ') || 'Game online atau memiliki anti-cheat';
+  const activeCrashReport = crashReport || localCrashReport;
+  const journalCount = (notes.checklist?.length || 0) + loreEntries.length;
+
+  const persistNotes = (nextNotes) => {
+    setNotes(nextNotes);
+    window.api.notesSave?.({ gameId: game.id, notes: nextNotes });
+  };
+
+  const handleOpenMapClick = () => {
+    if (onOpenMap) onOpenMap(game);
+    else setMapModalOpen(true);
+  };
+
+  const handleEnableMobileBridge = async () => {
+    if (!window.api?.mobileSetConfig || enablingMobile) return;
+    setEnablingMobile(true);
+    try {
+      await window.api.mobileSetConfig({ enabled: true });
+      await refreshMobileQr();
+    } finally {
+      setEnablingMobile(false);
+    }
+  };
+
   return (
     <motion.div
+      ref={detailRootRef}
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 8 }}
@@ -248,7 +397,7 @@ export function GameDetailView({
       className="relative h-full overflow-y-auto bg-[#071801]"
     >
       {/* Full-Bleed Live Video / Hero Backdrop */}
-      <div className="relative w-full h-[54vh] min-h-[360px] max-h-[500px] overflow-hidden border-b border-[#D8FF3D]/14">
+      <div className="relative w-full h-[52vh] min-h-[340px] max-h-[480px] overflow-hidden border-b border-[#D8FF3D]/14">
         <TrailerBackdrop
           game={game}
           trailerUrl={trailerUrl}
@@ -263,8 +412,10 @@ export function GameDetailView({
             primaryRgb={ambientPalette?.primary}
             secondaryRgb={ambientPalette?.secondary}
             themePreset={themePreset}
+            pulseKey={game.id}
             paused={isRunning || anyGameRunning || isSuspended}
           />
+          <div className="unr-bayer-dither absolute inset-0" />
           {themePreset === 'cyber-deck' && <div className="cyber-grid-overlay absolute inset-0" />}
         </div>
 
@@ -282,9 +433,10 @@ export function GameDetailView({
         {/* Floating Top Controls (Clean Icon-Only Back Button) */}
         <div className="absolute top-16 left-7 right-7 flex items-center justify-between z-20">
           <button
+            data-nav-item="true"
             onClick={onBack}
             aria-label="Kembali"
-            title="Kembali"
+            title="Kembali (ESC)"
             className={`w-9 h-9 rounded-[10px] inline-flex items-center justify-center bg-[#071801]/75 backdrop-blur-md border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-white hover:border-[#D8FF3D] hover:text-[#D8FF3D] transition ${focusCls(-1)}`}
           >
             <ChevronLeftIcon className="w-4 h-4" />
@@ -324,7 +476,7 @@ export function GameDetailView({
       </div>
 
       {/* Main Content Overlapping Hero Seamlessly */}
-      <div className="relative z-10 -mt-52 px-7 pb-16 max-w-6xl mx-auto">
+      <div className="relative z-10 -mt-48 px-7 pb-16 max-w-6xl mx-auto">
         <div className="flex flex-col md:flex-row gap-7 items-end md:items-start">
           {/* Floating Poster with Lime Dual Signature Border */}
           <motion.div
@@ -356,7 +508,7 @@ export function GameDetailView({
               ) : null}
             </div>
 
-            {/* Official Transparent PNG Logo or PixelOperatorBold Title */}
+            {/* Official Transparent PNG Logo or Hero Title */}
             {showLogo ? (
               <div className="mb-3.5">
                 <img
@@ -373,9 +525,10 @@ export function GameDetailView({
               </h1>
             )}
 
-            {/* Floating Action Dock */}
-            <div className="flex flex-wrap items-center gap-2.5 mb-6">
+            {/* Clean 3-CTA Primary Dock + Tactical Overflow */}
+            <div className="flex flex-wrap items-center gap-2.5 mb-5">
               <button
+                data-nav-item="true"
                 onClick={() => onLaunch(game.id)}
                 disabled={isRunning}
                 style={
@@ -390,32 +543,35 @@ export function GameDetailView({
                 } ${focusCls(0)}`}
               >
                 <PlayIcon className="w-4 h-4" />
-                {isRunning ? 'Sedang Berjalan' : 'Mainkan'}
+                {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
               </button>
 
               {safetyAllowed && (
                 <>
                   <button
+                    data-nav-item="true"
+                    onClick={() => onAskAi?.(game)}
+                    className={`inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/28 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/42 transition ${focusCls(2)}`}
+                  >
+                    <SparklesIcon className="w-4 h-4 text-[#D7C2FF]" />
+                    AI Companion
+                  </button>
+
+                  <button
+                    data-nav-item="true"
                     onClick={() => onOpenOptimizer?.(game)}
                     className={`inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition ${focusCls(1)}`}
                   >
                     <CpuIcon className="w-4 h-4 text-[#D8FF3D]" />
                     Smart Optimizer
                   </button>
-
-                  <button
-                    onClick={() => onAskAi?.(game)}
-                    className={`inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/25 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/40 transition ${focusCls(2)}`}
-                  >
-                    <SparklesIcon className="w-4 h-4 text-[#D7C2FF]" />
-                    AI Companion
-                  </button>
                 </>
               )}
 
               <button
+                data-nav-item="true"
                 type="button"
-                onClick={() => setMapModalOpen(true)}
+                onClick={handleOpenMapClick}
                 className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-[9px] bg-[#12340A]/85 border border-[#2FA8FF]/55 text-xs font-semibold text-[#8FD2FF] hover:border-[#2FA8FF] transition"
                 title="Buka Peta Interaktif Game (Ctrl+Shift+M)"
               >
@@ -424,141 +580,258 @@ export function GameDetailView({
               </button>
 
               <button
+                data-nav-item="true"
                 onClick={() => onToggleFavorite(game)}
                 className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border transition ${
                   game.favorite ? 'text-[#FFB020] border-[#FFB020]/60' : 'text-[#DCEBD2]/75 border-white/12 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55'
                 } ${focusCls(3)}`}
                 title={game.favorite ? 'Favorit' : 'Favoritkan'}
+                aria-label="Favorit"
               >
                 <StarIcon filled={game.favorite} className="w-4 h-4" />
               </button>
 
-              <button
-                onClick={() => onOpenFolder(game.id)}
-                className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border border-white/12 text-[#DCEBD2]/75 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition ${focusCls(4)}`}
-                title="Buka Folder"
-              >
-                <FolderIcon className="w-4 h-4" />
-              </button>
+              <div className="relative">
+                <button
+                  data-nav-item="true"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMoreMenuOpen((o) => !o);
+                  }}
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border border-white/12 text-[#DCEBD2]/80 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition"
+                  title="Tindakan Lainnya"
+                  aria-label="Tindakan Lainnya"
+                >
+                  <MoreHorizontalIcon className="w-4 h-4" />
+                </button>
 
-              <button
-                onClick={() => onEdit(game)}
-                className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border border-white/12 text-[#DCEBD2]/75 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition ${focusCls(5)}`}
-                title="Edit & Cover"
-              >
-                <EditIcon className="w-4 h-4" />
-              </button>
-
-              <button
-                onClick={() => onRefreshMetadata(game.id)}
-                disabled={refreshingMeta}
-                className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-[9px] bg-[#12340A]/80 border border-white/12 text-xs font-semibold text-[#DCEBD2] hover:border-[#D8FF3D]/55 transition disabled:opacity-60 ${focusCls(6)}`}
-              >
-                <RefreshIcon className={`w-3.5 h-3.5 text-[#D8FF3D] ${refreshingMeta ? 'animate-spin' : ''}`} />
-                {refreshingMeta ? 'Mengambil...' : 'Metadata'}
-              </button>
-
-              <button
-                onClick={() => onDelete(game)}
-                className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#FF3B3B]/14 hover:bg-[#FF3B3B]/28 border border-[#FF3B3B]/45 text-[#FF8E8E] transition ${focusCls(7)}`}
-                title="Hapus Game"
-              >
-                <TrashIcon className="w-4 h-4" />
-              </button>
+                <AnimatePresence>
+                  {moreMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                      transition={{ duration: 0.14 }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="unr-modal-panel absolute right-0 mt-2 w-56 py-1.5 z-50"
+                    >
+                      <span className="unr-corner unr-corner--tl" />
+                      <span className="unr-corner unr-corner--tr" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onOpenFolder(game.id);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5"
+                      >
+                        <FolderIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                        Buka Folder Instalasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onEdit(game);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5"
+                      >
+                        <EditIcon className="w-3.5 h-3.5 text-[#2FA8FF]" />
+                        Edit Game &amp; Cover
+                      </button>
+                      <button
+                        type="button"
+                        disabled={refreshingMeta}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onRefreshMetadata(game.id);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5 disabled:opacity-50"
+                      >
+                        <RefreshIcon className={`w-3.5 h-3.5 text-[#D8FF3D] ${refreshingMeta ? 'animate-spin' : ''}`} />
+                        {refreshingMeta ? 'Mengambil Metadata...' : 'Refresh Metadata'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMoreMenuOpen(false);
+                          setActiveTab('system');
+                          setCheckingCrash(true);
+                          setCrashCheckMsg('');
+                          try {
+                            const rep = await window.api.checkGameCrashLogs(game.id);
+                            if (rep?.hasLog) {
+                              setLocalCrashReport(rep);
+                              onCrashReportFound?.(rep);
+                            } else {
+                              setCrashCheckMsg(rep?.summary || 'Tidak ditemukan crash log terbaru.');
+                            }
+                          } finally {
+                            setCheckingCrash(false);
+                          }
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5"
+                      >
+                        <ShieldIcon className="w-3.5 h-3.5 text-[#FFB020]" />
+                        Cek Crash Log
+                      </button>
+                      <div className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onDelete(game);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-[#FF8E8E] hover:bg-[#FF3B3B]/18 flex items-center gap-2.5"
+                      >
+                        <TrashIcon className="w-3.5 h-3.5" />
+                        Hapus dari Library
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* AI Crash Doctor Alert Banner */}
-        {activeCrashReport && (
-          <div className="mt-5 mb-2 p-3.5 rounded-[10px] bg-rose-500/12 border border-rose-400/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="unr-kicker text-[8px] text-rose-300">// AI CRASH DOCTOR</span>
-                  {activeCrashReport.logFileName && (
-                    <span className="px-2 py-0.5 rounded bg-black/40 border border-white/10 font-mono text-[10px] text-[#DCEBD2]">
-                      {activeCrashReport.logFileName}
+        {/* 3-Tab Editorial Hub Bar */}
+        <div className="mt-6 mb-5 flex items-center justify-between gap-3 border-b border-white/10 pb-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            {DETAIL_TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  data-nav-item="true"
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative px-3.5 py-2 rounded-[9px] text-xs font-bold border transition flex items-center gap-2 ${
+                    active
+                      ? 'text-[#071801] border-[#D8FF3D]'
+                      : 'bg-[#0D2405]/70 border-white/10 text-[#DCEBD2]/75 hover:text-white hover:border-[#D8FF3D]/45'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="detailEditorialTab"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-[8px] bg-[#D8FF3D] -z-10"
+                    />
+                  )}
+                  <span className={`unr-kicker text-[7px] ${active ? 'text-[#071801]/75' : 'text-[#D8FF3D]'}`}>
+                    {tab.kicker}
+                  </span>
+                  <span>{tab.label}</span>
+                  {tab.id === 'journal' && journalCount > 0 && (
+                    <span className={`px-1.5 py-0.2 rounded text-[10px] ${active ? 'bg-[#071801]/15 text-[#071801]' : 'bg-[#884CFA]/25 text-[#D7C2FF]'}`}>
+                      {journalCount}
                     </span>
                   )}
-                </div>
-                <div className="text-xs font-semibold text-white mt-1">
-                  {activeCrashReport.summary}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onDiagnoseCrash?.(activeCrashReport)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801] transition"
-                >
-                  <SparklesIcon className="w-3.5 h-3.5" />
-                  <span>Diagnosa dengan AI</span>
+                  {tab.id === 'system' && (liveStateActive || activeCrashReport) && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        activeCrashReport ? 'bg-rose-400 animate-ping' : 'bg-emerald-400 animate-pulse'
+                      }`}
+                    />
+                  )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLocalCrashReport(null);
-                    onDismissCrash?.(game.id);
-                  }}
-                  aria-label="Tutup peringatan crash"
-                  className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-[#DCEBD2]/70 hover:text-white transition"
-                >
-                  <CloseIcon className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-            {activeCrashReport.logSnippet && (
-              <pre className="p-2.5 rounded-lg bg-[#041000]/80 border border-white/10 font-mono text-[10px] text-rose-200/90 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
-                {activeCrashReport.logSnippet}
-              </pre>
-            )}
+              );
+            })}
           </div>
-        )}
-
-        {/* Sleek Left-Accent 4-Stat Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5 mb-5">
-          <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#FFB020] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <div className="unr-kicker text-[13px] text-[#FFB020]">
-              {game.metadata?.rating ? `${game.metadata.rating} / 5` : 'N/A'}
-            </div>
-            <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Skor Komunitas</div>
-          </div>
-          <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#D8FF3D] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <div className="unr-kicker text-[13px] text-[#D8FF3D]">
-              {formatPlaytime(game.playtimeMinutes)}
-            </div>
-            <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Total Playtime</div>
-          </div>
-          <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#2FA8FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <div className="unr-kicker text-[11px] text-[#2FA8FF] truncate">
-              {formatLastPlayed(game.lastPlayedAt)}
-            </div>
-            <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Terakhir Dimainkan</div>
-          </div>
-          <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#D8FF3D] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <div className={`unr-kicker text-[12px] ${safetyAllowed ? 'text-[#D8FF3D]' : 'text-[#FFB020]'}`}>
-              {safetyAllowed ? 'OFFLINE' : 'ONLINE'}
-            </div>
-            <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">
-              {safetyAllowed ? 'Anti-Cheat Clear' : 'Overlay Terkunci'}
-            </div>
-          </div>
+          <span className="hidden sm:inline text-[11px] text-[#DCEBD2]/50">
+            LB / RB untuk berpindah tab
+          </span>
         </div>
 
-        {/* Balanced 2-Column Layout: Synopsis & Gallery (1.45fr) + Compact Controls & Info (0.85fr) */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_0.85fr] gap-5 items-start">
-          {/* Left Column: Synopsis, Tags & Screenshot Gallery */}
-          <div className="space-y-5 min-w-0">
+        {/* TAB 01: IKHTISAR & MEDIA */}
+        {activeTab === 'overview' && (
+          <div className="space-y-5">
+            {activeCrashReport && (
+              <div className="p-3.5 rounded-[10px] bg-rose-500/12 border border-rose-400/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="unr-kicker text-[8px] text-rose-300">// AI CRASH DOCTOR</span>
+                      {activeCrashReport.logFileName && (
+                        <span className="px-2 py-0.5 rounded bg-black/40 border border-white/10 font-mono text-[10px] text-[#DCEBD2]">
+                          {activeCrashReport.logFileName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-semibold text-white mt-1">{activeCrashReport.summary}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      data-nav-item="true"
+                      type="button"
+                      onClick={() => onDiagnoseCrash?.(activeCrashReport)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801] transition"
+                    >
+                      <SparklesIcon className="w-3.5 h-3.5" />
+                      <span>Diagnosa dengan AI</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalCrashReport(null);
+                        onDismissCrash?.(game.id);
+                      }}
+                      aria-label="Tutup peringatan crash"
+                      className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-[#DCEBD2]/70 hover:text-white transition"
+                    >
+                      <CloseIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {activeCrashReport.logSnippet && (
+                  <pre className="p-2.5 rounded-lg bg-[#041000]/80 border border-white/10 font-mono text-[10px] text-rose-200/90 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
+                    {activeCrashReport.logSnippet}
+                  </pre>
+                )}
+              </div>
+            )}
+
+            {/* Left-Accent 4-Stat Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#FFB020] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <div className="unr-kicker text-[13px] text-[#FFB020]">
+                  {game.metadata?.rating ? `${game.metadata.rating} / 5` : 'N/A'}
+                </div>
+                <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Skor Komunitas</div>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#D8FF3D] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <div className="unr-kicker text-[13px] text-[#D8FF3D]">
+                  {formatPlaytime(game.playtimeMinutes)}
+                </div>
+                <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Total Playtime</div>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#2FA8FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <div className="unr-kicker text-[11px] text-[#2FA8FF] truncate">
+                  {formatLastPlayed(game.lastPlayedAt)}
+                </div>
+                <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">Terakhir Dimainkan</div>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-[10px] bg-[#0D2405]/75 border border-white/10 border-l-[3px] border-l-[#D8FF3D] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <div className={`unr-kicker text-[12px] ${safetyAllowed ? 'text-[#D8FF3D]' : 'text-[#FFB020]'}`}>
+                  {safetyAllowed ? 'OFFLINE' : 'ONLINE'}
+                </div>
+                <div className="text-[11.5px] text-[#DCEBD2]/65 mt-1">
+                  {safetyAllowed ? 'Anti-Cheat Clear' : 'Overlay Terkunci'}
+                </div>
+              </div>
+            </div>
+
             <div className="border-l-[3.5px] border-[#D8FF3D] pl-3.5 space-y-2.5">
-              <div className="unr-kicker text-[8px] text-[#D8FF3D]">// SINOPSIS &amp; CATATAN SISTEM</div>
+              <div className="unr-kicker text-[8px] text-[#D8FF3D]">// SINOPSIS &amp; DESKRIPSI</div>
               {game.metadata?.description ? (
                 <p className="text-[13.5px] leading-relaxed text-[#DCEBD2]">
                   {game.metadata.description}
                 </p>
               ) : (
                 <p className="text-[13px] text-[#DCEBD2]/60 italic">
-                  Belum ada deskripsi. Klik &ldquo;Metadata&rdquo; untuk mengambil info, logo, trailer HD, &amp; galeri screenshot otomatis.
+                  Belum ada deskripsi. Buka menu ⋯ &gt; Refresh Metadata untuk mengambil info, logo, trailer HD, &amp; galeri screenshot otomatis.
                 </p>
               )}
 
@@ -578,9 +851,39 @@ export function GameDetailView({
               )}
             </div>
 
-            {/* "Previously On..." Auto-Recap Card */}
-            {(game.playtimeMinutes > 0 || game.lastPlayedAt || recapData) && (
-              <div className="rounded-[10px] bg-[#0D2405]/75 border border-[#884CFA]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-3.5 space-y-2.5">
+            {screenshots.length > 0 && (
+              <section>
+                <h2 className="unr-kicker text-[8px] text-[#D8FF3D] mb-2.5">
+                  // GALERI &amp; CUPLIKAN VISUAL ({screenshots.length})
+                </h2>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {screenshots.map((shotUrl, idx) => (
+                    <button
+                      data-nav-item="true"
+                      key={`${shotUrl}-${idx}`}
+                      onClick={() => setLightboxIdx(idx)}
+                      className="group relative aspect-video rounded-[9px] overflow-hidden bg-[#0D2405] border border-white/10 hover:border-[#D8FF3D] transition"
+                    >
+                      <img
+                        src={shotUrl}
+                        alt={`${game.name} screenshot ${idx + 1}`}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* TAB 02: JURNAL & LORE CODEX + QR PHONE HANDOFF */}
+        {activeTab === 'journal' && (
+          <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-5 items-start">
+            <div className="space-y-4 min-w-0">
+              {/* "Previously On..." Auto-Recap Card */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-[#884CFA]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="unr-kicker text-[8px] text-[#C7A6FF]">// PREVIOUSLY ON...</span>
@@ -606,6 +909,7 @@ export function GameDetailView({
                       ))}
                   </div>
                   <button
+                    data-nav-item="true"
                     type="button"
                     disabled={recapLoading}
                     onClick={async () => {
@@ -650,87 +954,213 @@ export function GameDetailView({
                   <p className="text-[12.5px] leading-relaxed text-[#DCEBD2] whitespace-pre-wrap">{recapData.text}</p>
                 ) : (
                   <p className="text-[11.5px] text-[#DCEBD2]/65 leading-relaxed">
-                    Lupa sedang mengerjakan misi apa? Klik <span className="text-[#D8FF3D] font-semibold">Buat Rekap Anti-Spoiler</span> untuk meringkas save game, catatan checklist, &amp; sesi terakhirmu secara instan.
+                    Lupa sedang mengerjakan misi apa? Klik <span className="text-[#D8FF3D] font-semibold">Buat Rekap Anti-Spoiler</span> untuk meringkas save game, checklist, &amp; sesi terakhirmu secara instan.
                   </p>
                 )}
               </div>
-            )}
 
-            {/* Arsip Bacaan / Buku & Surat In-Game (Lore Archive) */}
-            <div className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="unr-kicker text-[8px] text-[#D8FF3D]">
-                  // ARSIP BACAAN &amp; LORE ({loreEntries.length})
-                </span>
-                <span className="text-[10.5px] text-[#DCEBD2]/60">
-                  Shortcut in-game: <code className="text-[#D8FF3D] font-semibold">Ctrl+Shift+B</code>
-                </span>
-              </div>
-              {loreEntries.length === 0 ? (
-                <p className="text-[11.5px] text-[#DCEBD2]/65 leading-relaxed">
-                  Belum ada buku, surat, atau jurnal tersimpan. Tekan <code className="text-[#D8FF3D]">Ctrl+Shift+B</code> saat menemukan surat/buku di dalam game untuk mencari naskah lengkapnya di internet dan menerjemahkannya otomatis.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {loreEntries.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-[#041000]/70 border border-white/10 hover:border-[#884CFA]/60 transition"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setReaderLoreEntry(entry)}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <div className="text-xs font-bold text-white truncate hover:text-[#D8FF3D] transition">
-                          {entry.title}
-                        </div>
-                        <div className="text-[10.5px] text-[#DCEBD2]/65 line-clamp-2 mt-0.5">
-                          {entry.summary || entry.content.replace(/^#+\s*/gm, '').slice(0, 110)}
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => window.api.loreDelete({ gameId: game.id, entryId: entry.id })}
-                        title="Hapus dari Arsip"
-                        className="p-1 rounded text-[#DCEBD2]/50 hover:text-rose-300 hover:bg-rose-500/15 shrink-0"
-                      >
-                        <TrashIcon className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+              {/* Lore Codex Archive */}
+              <div className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="unr-kicker text-[8px] text-[#D8FF3D]">
+                    // LORE CODEX &amp; ARSIP BACAAN ({loreEntries.length})
+                  </span>
+                  <span className="text-[10.5px] text-[#DCEBD2]/60">
+                    Shortcut in-game: <code className="text-[#D8FF3D] font-semibold">Ctrl+Shift+B</code>
+                  </span>
                 </div>
-              )}
+                {loreEntries.length === 0 ? (
+                  <p className="text-[11.5px] text-[#DCEBD2]/65 leading-relaxed">
+                    Belum ada buku, surat, atau jurnal tersimpan. Tekan <code className="text-[#D8FF3D]">Ctrl+Shift+B</code> saat menemukan surat/buku di dalam game untuk mencari naskah lengkapnya dan menerjemahkannya otomatis.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {loreEntries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="flex items-start justify-between gap-2 p-3 rounded-lg bg-[#041000]/75 border border-white/10 hover:border-[#884CFA]/65 transition"
+                      >
+                        <button
+                          data-nav-item="true"
+                          type="button"
+                          onClick={() => setReaderLoreEntry(entry)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-xs font-bold text-white truncate hover:text-[#D8FF3D] transition">
+                            {entry.title}
+                          </div>
+                          <div className="text-[11px] text-[#DCEBD2]/65 line-clamp-2 mt-0.5">
+                            {entry.summary || entry.content.replace(/^#+\s*/gm, '').slice(0, 110)}
+                          </div>
+                        </button>
+                        <button
+                          data-nav-item="true"
+                          type="button"
+                          onClick={() => window.api.loreDelete({ gameId: game.id, entryId: entry.id })}
+                          title="Hapus dari Arsip"
+                          className="p-1 rounded text-[#DCEBD2]/50 hover:text-rose-300 hover:bg-rose-500/15 shrink-0"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {screenshots.length > 0 && (
-              <section>
-                <h2 className="unr-kicker text-[8px] text-[#D8FF3D] mb-2.5">
-                  // GALERI &amp; CUPLIKAN VISUAL
-                </h2>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
-                  {screenshots.map((shotUrl, idx) => (
-                    <button
-                      key={`${shotUrl}-${idx}`}
-                      onClick={() => setLightboxIdx(idx)}
-                      className="group relative aspect-video rounded-[9px] overflow-hidden bg-[#0D2405] border border-white/10 hover:border-[#D8FF3D] transition"
-                    >
-                      <img
-                        src={shotUrl}
-                        alt={`${game.name} screenshot ${idx + 1}`}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    </button>
-                  ))}
+            {/* Right Column: Per-Game Quick Notes + QR Phone Handoff */}
+            <div className="space-y-4 min-w-0">
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="unr-kicker text-[8px] text-[#D8FF3D] inline-flex items-center gap-1.5">
+                    <NoteIcon className="w-3.5 h-3.5" />
+                    // CATATAN &amp; CHECKLIST
+                  </span>
+                  <span className="text-[10px] text-[#DCEBD2]/55">Sinkron dengan Game Bar</span>
                 </div>
-              </section>
-            )}
-          </div>
 
-          {/* Right Column: Compact Proteksi AI & Overlay + Info & Instalasi */}
-          <div className="space-y-3 min-w-0">
-            <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3.5 space-y-2.5">
+                <textarea
+                  rows={4}
+                  value={notes.text || ''}
+                  onChange={(e) => persistNotes({ ...notes, text: e.target.value })}
+                  placeholder="Kode brankas, build item, puzzle, atau pengingat quest..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#041000]/80 border border-white/12 text-xs text-white placeholder-[#DCEBD2]/40 focus:outline-none focus:border-[#D8FF3D] resize-none"
+                />
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newCheckText}
+                    onChange={(e) => setNewCheckText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newCheckText.trim()) {
+                        e.preventDefault();
+                        const nextList = [
+                          ...(notes.checklist || []),
+                          { id: `chk-${Date.now()}`, text: newCheckText.trim(), done: false },
+                        ];
+                        setNewCheckText('');
+                        persistNotes({ ...notes, checklist: nextList });
+                      }
+                    }}
+                    placeholder="Tambah target checklist..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#041000]/80 border border-white/12 text-xs text-white placeholder-[#DCEBD2]/40 focus:outline-none focus:border-[#D8FF3D]"
+                  />
+                  <button
+                    data-nav-item="true"
+                    type="button"
+                    onClick={() => {
+                      if (!newCheckText.trim()) return;
+                      const nextList = [
+                        ...(notes.checklist || []),
+                        { id: `chk-${Date.now()}`, text: newCheckText.trim(), done: false },
+                      ];
+                      setNewCheckText('');
+                      persistNotes({ ...notes, checklist: nextList });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801]"
+                  >
+                    +
+                  </button>
+                </div>
+
+                {(notes.checklist || []).length > 0 && (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {(notes.checklist || []).map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/8 text-xs"
+                      >
+                        <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(item.done)}
+                            onChange={() => {
+                              const nextList = (notes.checklist || []).map((c) =>
+                                c.id === item.id ? { ...c, done: !c.done } : c
+                              );
+                              persistNotes({ ...notes, checklist: nextList });
+                            }}
+                            className="accent-[#D8FF3D]"
+                          />
+                          <span className={item.done ? 'line-through text-[#DCEBD2]/45 truncate' : 'text-white truncate'}>
+                            {item.text}
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextList = (notes.checklist || []).filter((c) => c.id !== item.id);
+                            persistNotes({ ...notes, checklist: nextList });
+                          }}
+                          className="text-[#DCEBD2]/45 hover:text-rose-300 px-1"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* QR Phone Handoff for Lore Codex */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-[#D8FF3D]/30 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="unr-kicker text-[8px] text-[#D8FF3D] inline-flex items-center gap-1.5">
+                    <SmartphoneIcon className="w-3.5 h-3.5" />
+                    // BACA DI HP (QR HANDOFF)
+                  </span>
+                  {mobileStatus?.running && mobileStatus?.pin && (
+                    <span className="px-2 py-0.5 rounded bg-[#041000] border border-[#D8FF3D]/45 unr-terminal text-[15px] text-[#D8FF3D]">
+                      PIN: {mobileStatus.pin}
+                    </span>
+                  )}
+                </div>
+
+                {mobileStatus?.running && qrDataUrl ? (
+                  <div className="flex items-center gap-3.5">
+                    <img
+                      src={qrDataUrl}
+                      alt="QR Lore Companion"
+                      className="w-24 h-24 rounded-lg border border-[#D8FF3D] shrink-0"
+                    />
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="text-xs font-bold text-white">Scan untuk buka Lore di HP</div>
+                      <p className="text-[11px] text-[#DCEBD2]/70 leading-relaxed">
+                        Langsung membuka arsip buku, catatan, &amp; AI companion game ini lewat Wi-Fi lokal.
+                      </p>
+                      <div className="text-[10px] font-mono text-[#D8FF3D]/80 truncate">
+                        {mobileStatus.recommendedUrl}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-[11.5px] text-[#DCEBD2]/70 leading-relaxed">
+                      Aktifkan Mobile Wi-Fi Companion agar Anda bisa membaca Lore Codex dan catatan di HP sambil bermain.
+                    </p>
+                    <button
+                      data-nav-item="true"
+                      type="button"
+                      disabled={enablingMobile}
+                      onClick={handleEnableMobileBridge}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] disabled:opacity-60"
+                    >
+                      <SmartphoneIcon className="w-3.5 h-3.5" />
+                      {enablingMobile ? 'Menghidupkan...' : 'Aktifkan QR Handoff'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 03: BEDAH SISTEM & REA */}
+        {activeTab === 'system' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="unr-tech text-[12px] text-white">PROTEKSI AI &amp; OVERLAY</span>
                 <span className="px-2 py-0.5 rounded-[5px] bg-[#D8FF3D]/14 border border-[#D8FF3D] text-[#D8FF3D] unr-kicker text-[6.5px] shadow-[2px_2px_0_#D8FF3D]">
@@ -741,13 +1171,14 @@ export function GameDetailView({
               {safetyAllowed ? (
                 <div className="space-y-2">
                   <button
+                    data-nav-item="true"
                     type="button"
                     onClick={() => onToggleAiOverlay?.(game)}
-                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#041000]/60 border border-white/8 hover:border-[#D8FF3D]/45 transition text-left"
+                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg bg-[#041000]/60 border border-white/8 hover:border-[#D8FF3D]/45 transition text-left"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-white">In-Game AI Overlay</div>
-                      <div className="text-[11px] text-[#DCEBD2]/60">Kapsul melayang 188×44</div>
+                      <div className="text-[11px] text-[#DCEBD2]/60">Smart morphing capsule di dalam game</div>
                     </div>
                     <div className={`w-9 h-5 rounded-full relative shrink-0 transition-colors ${!game.disableAiOverlay ? 'bg-[#D8FF3D] shadow-[0_0_10px_rgba(216,255,61,0.35)]' : 'bg-[#303F2A]'}`}>
                       <span className={`absolute top-[3px] w-3.5 h-3.5 rounded-full transition-all ${!game.disableAiOverlay ? 'right-[3px] bg-[#071801]' : 'left-[3px] bg-[#DCEBD2]/60'}`} />
@@ -755,12 +1186,13 @@ export function GameDetailView({
                   </button>
 
                   <button
+                    data-nav-item="true"
                     type="button"
                     onClick={async () => {
                       const nextVerdict = await onToggleLiveStateReader?.(game);
                       if (nextVerdict) setSafetyVerdict(nextVerdict);
                     }}
-                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#041000]/60 border border-white/8 hover:border-[#D8FF3D]/45 transition text-left"
+                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg bg-[#041000]/60 border border-white/8 hover:border-[#D8FF3D]/45 transition text-left"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-white">Baca State AI (Offline)</div>
@@ -779,12 +1211,13 @@ export function GameDetailView({
               )}
             </div>
 
-            {/* Compact Info & Instalasi Card */}
-            <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3.5 space-y-2.5">
+            {/* Info & Instalasi Card */}
+            <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="unr-tech text-[12px] text-white">INFO &amp; INSTALASI</span>
                 <div className="flex items-center gap-2">
                   <button
+                    data-nav-item="true"
                     type="button"
                     disabled={checkingCrash}
                     onClick={async () => {
@@ -834,7 +1267,7 @@ export function GameDetailView({
             </div>
 
             {liveStateActive && (
-              <div className="p-3.5 rounded-[10px] bg-[#0D2405]/85 border border-[#D8FF3D]/35 space-y-2">
+              <div className="lg:col-span-2 p-4 rounded-[10px] bg-[#0D2405]/85 border border-[#D8FF3D]/35 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="inline-flex items-center gap-2 unr-kicker text-[7.5px] text-[#D8FF3D] flex-wrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
@@ -853,6 +1286,7 @@ export function GameDetailView({
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
+                      data-nav-item="true"
                       type="button"
                       disabled={Boolean(analysisProgress) || liveStateLoading}
                       onClick={async () => {
@@ -874,12 +1308,13 @@ export function GameDetailView({
                         }
                       }}
                       title="Gunakan Antigravity ACP + skill /reverse-engineer-anything (REA) untuk menganalisa format file save biner"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#D8FF3D]/15 hover:bg-[#D8FF3D]/25 border border-[#D8FF3D]/45 text-[10px] font-semibold text-[#D8FF3D] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#D8FF3D]/15 hover:bg-[#D8FF3D]/25 border border-[#D8FF3D]/45 text-[10px] font-semibold text-[#D8FF3D] disabled:opacity-50"
                     >
                       <CpuIcon className="w-3 h-3" />
                       <span>Deep REA</span>
                     </button>
                     <button
+                      data-nav-item="true"
                       type="button"
                       disabled={Boolean(analysisProgress) || liveStateLoading}
                       onClick={async () => {
@@ -900,12 +1335,13 @@ export function GameDetailView({
                         }
                       }}
                       title="Minta AI menganalisa ulang lokasi save & cara membaca state game ini"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[10px] font-semibold text-[#D7C2FF] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[10px] font-semibold text-[#D7C2FF] disabled:opacity-50"
                     >
                       <SparklesIcon className="w-3 h-3" />
                       <span>{analysisProgress ? 'Analisa...' : 'Analisis AI'}</span>
                     </button>
                     <button
+                      data-nav-item="true"
                       type="button"
                       disabled={liveStateLoading || Boolean(analysisProgress)}
                       onClick={async () => {
@@ -917,7 +1353,7 @@ export function GameDetailView({
                           setLiveStateLoading(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/8 hover:bg-white/15 text-[10px] font-semibold text-[#DCEBD2] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/15 text-[10px] font-semibold text-[#DCEBD2] disabled:opacity-50"
                     >
                       <RefreshIcon className={`w-3 h-3 ${liveStateLoading ? 'animate-spin' : ''}`} />
                       Refresh
@@ -1014,7 +1450,7 @@ export function GameDetailView({
               </div>
             )}
           </div>
-        </div>
+        )}
       </div>
 
       {/* Animated Screenshot Lightbox */}

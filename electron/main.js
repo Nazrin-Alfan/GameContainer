@@ -576,6 +576,9 @@ async function toggleGameBar({
   gameBarOpen = nextOpen;
 
   if (nextOpen) {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.hide();
+    }
     gameBarState = {
       initialTab: initialTab || 'home',
       capture: capture || null,
@@ -644,6 +647,9 @@ async function toggleGameBar({
       gameBarWindow.on('closed', () => {
         gameBarWindow = null;
         gameBarOpen = false;
+        if (overlayWindow && !overlayWindow.isDestroyed() && loadSettings().inGameCapsuleMode !== 'hidden') {
+          positionAndConfigureOverlay(false);
+        }
       });
 
       if (process.env.VITE_DEV_SERVER_URL) {
@@ -680,6 +686,9 @@ async function toggleGameBar({
       await new Promise((r) => setTimeout(r, 35));
       await forceFocusWindow(restoreHwnd);
     }
+    if (overlayWindow && !overlayWindow.isDestroyed() && loadSettings().inGameCapsuleMode !== 'hidden') {
+      positionAndConfigureOverlay(false);
+    }
   }
   return buildGameBarStatePayload();
 }
@@ -708,7 +717,11 @@ function positionAndConfigureOverlay(expanded) {
     overlayWindow.setFocusable(false);
     overlayWindow.setBounds({ x, y, width: w, height: h });
     overlayWindow.setAlwaysOnTop(true, 'screen-saver');
-    overlayWindow.showInactive();
+    if (gameBarOpen || loadSettings().inGameCapsuleMode === 'hidden') {
+      overlayWindow.hide();
+    } else {
+      overlayWindow.showInactive();
+    }
   }
 
   if (!overlayWindow.isDestroyed()) {
@@ -785,6 +798,10 @@ async function evaluateAndCacheGameSafety(gameId, { includeRuntime = false, forc
 function createOrShowInGameOverlay(game, { expanded = false, capture = null } = {}) {
   const settings = loadSettings();
   if (!isGameEligibleForOverlay(game, settings)) {
+    destroyInGameOverlay();
+    return false;
+  }
+  if (settings.inGameCapsuleMode === 'hidden' && !expanded) {
     destroyInGameOverlay();
     return false;
   }
@@ -2440,6 +2457,13 @@ function ensureMobileBridge() {
         broadcastToWindows('notes-updated', { gameId: gameId || 'global', notes: saved });
         return saved;
       },
+      loreList: (gameId) => loadLoreArchive(gameId),
+      loreDelete: ({ gameId, entryId } = {}) => {
+        const key = String(gameId || 'global').trim() || 'global';
+        const res = deleteLoreEntry(key, entryId);
+        broadcastToWindows('lore-archive-updated', { gameId: key, entries: res.entries });
+        return res;
+      },
       mapGetBundle: (gameId) => handleGetGameMapBundle(gameId),
       mapSaveConfig: (opts) => handleSaveGameMapConfig(opts || {}),
       mapGetNativePack: (gameId, opts) => handleGetNativeMapPack(gameId, opts),
@@ -2969,8 +2993,15 @@ function registerIpcHandlers() {
     syncBackgroundServices(saved);
     syncPinnedHudWindow(saved);
     pushGameBarState();
-    if (saved.inGameAiOverlay === false) {
+    if (saved.inGameAiOverlay === false || saved.inGameCapsuleMode === 'hidden') {
       destroyInGameOverlay();
+    } else if (prev.inGameCapsuleMode !== saved.inGameCapsuleMode && overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('overlay-state-changed', {
+        expanded: overlayExpanded,
+        game: overlayGame,
+        capture: overlayCapture,
+        settings: saved,
+      });
     }
     return saved;
   });

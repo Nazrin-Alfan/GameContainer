@@ -1,0 +1,136 @@
+/* ==========================================================================
+   UNRENDERED // GameContainer v2.5 Design Tokens
+   Pure CSS Prototype — Tactile Console OS x Editorial Cyber-Deck
+   ========================================================================== */
+
+@font-face {
+  font-family: "PressStart2P";
+  src: url("../assets/fonts/PressStart2P.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PixelOperator";
+  src: url("../assets/fonts/PixelOperator.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PixelOperatorBold";
+  src: url("../assets/fonts/PixelOperator-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SilkscreenBold";
+  src: url("../assets/fonts/Silkscreen-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "VT323";
+  src: url("../assets/fonts/VT323-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Purified UNRENDERED v2.5 Surfaces */
+  --bg-deep: #041000;
+  --bg-canvas: #071801;
+  --bg-workbench: #061402;
+  --bg-surface: #0D2405;
+  --bg-elevated: #12340A;
+  --bg-overlay: #173B0D;
+  --bg-olive: #303F2A;
+
+  --glass-header: rgba(7, 24, 1, 0.78);
+  --glass-surface: rgba(13, 36, 5, 0.76);
+  --glass-chip: rgba(18, 52, 10, 0.84);
+  --glass-dark: rgba(4, 16, 0, 0.86);
+
+  /* Brand & Semantic Accents */
+  --unr-lime: #D8FF3D;
+  --unr-lime-hover: #E4FF75;
+  --unr-lime-soft: rgba(216, 255, 61, 0.14);
+  --unr-lime-glow: rgba(216, 255, 61, 0.28);
+
+  --unr-purple: #884CFA;
+  --unr-purple-soft: rgba(136, 76, 250, 0.20);
+  --unr-purple-text: #D7C2FF;
+
+  --unr-cyan: #2FA8FF;
+  --unr-cyan-soft: rgba(47, 168, 255, 0.16);
+  --unr-cyan-text: #8FD2FF;
+
+  --unr-amber: #FFB020;
+  --unr-amber-soft: rgba(255, 176, 32, 0.16);
+
+  --unr-red: #FF3B3B;
+  --unr-red-solid: #DC2626;
+  --unr-red-soft: rgba(255, 59, 59, 0.15);
+
+  /* Text */
+  --text-primary: #FFFFFF;
+  --text-secondary: #DCEBD2;
+  --text-muted: rgba(220, 235, 210, 0.68);
+  --text-dim: rgba(220, 235, 210, 0.46);
+
+  /* Borders & Speculars */
+  --border-hairline: rgba(255, 255, 255, 0.11);
+  --border-lime-subtle: rgba(216, 255, 61, 0.22);
+  --border-lime-frame: rgba(216, 255, 61, 0.60);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  /* 5-Font Hybrid Stack */
+  --font-ui: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --font-kicker: "PressStart2P", monospace;
+  --font-display: "PixelOperatorBold", monospace;
+  --font-body: "PixelOperator", monospace;
+  --font-tech: "SilkscreenBold", monospace;
+  --font-terminal: "VT323", monospace;
+
+  /* Adaptive Scale (Desktop default) */
+  --fs-kicker: 8px;
+  --fs-kicker-sm: 7px;
+  --fs-tech: 12px;
+  --fs-terminal: 16px;
+  --fs-body: 13px;
+  --fs-hero: 50px;
+
+  /* Shadows & Radii */
+  --frame-inset: 10px;
+  --shadow-focus-dual: 0 0 0 2px #071801, 0 0 0 4px #D8FF3D, 4px 4px 0 #D8FF3D, 0 14px 32px rgba(216, 255, 61, 0.26);
+  --shadow-cta-lime: 0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800;
+  --shadow-purple: 0 8px 22px rgba(136, 76, 250, 0.28);
+  --text-shadow-lime: 3px 4px 0 #D8FF3D;
+
+  /* Harmonized Graded Cover Aura (Default Metaphor / Emerald-Gold-Purple Harmony) */
+  --aura-rgb: 216, 255, 61;
+  --aura2-rgb: 136, 76, 250;
+}
+
+/* 10-Foot Console Mode Adaptive Scaling */
+[data-mode="10foot"] {
+  --fs-kicker: 11px;
+  --fs-kicker-sm: 10px;
+  --fs-tech: 15px;
+  --fs-terminal: 22px;
+  --fs-body: 16px;
+  --fs-hero: 64px;
+}
+
+/* Ordered-Dither Bayer 8x8 Pattern + Phosphor Dot Matrix */
+.unr-bayer-dither {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.14'/%3E%3Crect x='4' y='4' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.12'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23884CFA' fill-opacity='0.14'/%3E%3Crect x='6' y='2' width='1' height='1' fill='%23D8FF3D' fill-opacity='0.10'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+}

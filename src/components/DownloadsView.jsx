@@ -37,12 +37,12 @@ function formatEta(sec) {
 }
 
 const STATUS_BADGE = {
-  downloading: { label: 'Mengunduh', cls: 'bg-[#5B9BFF]/15 text-[#7AB0FF] border-[#5B9BFF]/30' },
+  downloading: { label: 'Mengunduh', cls: 'bg-[#D8FF3D]/15 text-[#D8FF3D] border-[#D8FF3D]/30' },
   extracting: { label: 'Mengekstrak .zip', cls: 'bg-[#A78BFA]/15 text-[#C4B5FD] border-[#A78BFA]/30' },
   paused: { label: 'Dijeda', cls: 'bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/30' },
   completed: { label: 'Selesai', cls: 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/30' },
   'handed-off': { label: 'Client Torrent / OS', cls: 'bg-[#66C0F4]/15 text-[#66C0F4] border-[#66C0F4]/30' },
-  canceled: { label: 'Dibatalkan', cls: 'bg-white/10 text-[#8B98B0] border-white/10' },
+  canceled: { label: 'Dibatalkan', cls: 'bg-white/10 text-[#DCEBD2]/65 border-white/10' },
   error: { label: 'Gagal', cls: 'bg-[#DC2626]/15 text-[#F87171] border-[#F87171]/30' },
 };
 
@@ -254,12 +254,12 @@ export function DownloadsView({
       {/* Header Bar */}
       <div className="shrink-0 px-6 pt-5 pb-3 border-b border-white/8 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
-          <h1 className="text-xl font-bold text-[#F3F5F9]">Download & Discover</h1>
-          <div className="flex rounded-xl bg-[#121620] p-1 border border-white/10">
+          <h1 className="text-xl font-bold text-white">Download & Discover</h1>
+          <div className="flex rounded-xl bg-[#0D2405] p-1 border border-white/10">
             <button
               onClick={() => setTab('browse')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                tab === 'browse' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-white'
+                tab === 'browse' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
               }`}
             >
               Jelajah Katalog
@@ -267,12 +267,12 @@ export function DownloadsView({
             <button
               onClick={() => setTab('queue')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                tab === 'queue' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-white'
+                tab === 'queue' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
               }`}
             >
               Antrean
               {activeQueueCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-[#2563EB] text-white text-[10px]">
+                <span className="px-1.5 py-0.2 rounded-full bg-[#D8FF3D] text-[#071801] text-white text-[10px]">
                   {activeQueueCount}
                 </span>
               )}
@@ -280,7 +280,7 @@ export function DownloadsView({
             <button
               onClick={() => setTab('sources')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                tab === 'sources' ? 'bg-[#1A202E] text-[#F3F5F9]' : 'text-[#8B98B0] hover:text-white'
+                tab === 'sources' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
               }`}
             >
               Sumber BYOS ({customSources.length})
@@ -290,7 +290,7 @@ export function DownloadsView({
 
         <button
           onClick={() => openSetupForItem(null)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F3F5F9] hover:bg-white text-[#0B0D12] text-xs font-bold shadow"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] text-xs font-extrabold shadow-[2px_2px_0_#020800]"
         >
           <PlusIcon className="w-4 h-4" />
           Download Link Manual (HTTP / Magnet)
@@ -303,7 +303,7 @@ export function DownloadsView({
           <div className="space-y-5">
             {/* Source Switch & Search */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex rounded-xl bg-[#121620] p-1 border border-white/10">
+              <div className="flex rounded-xl bg-[#0D2405] p-1 border border-white/10">
                 {[
                   { id: 'freetogame', label: `FreeToGame (${ftgItems.length})` },
                   { id: 'steam', label: 'Steam Store' },
@@ -313,7 +313,7 @@ export function DownloadsView({
                     key={s.id}
                     onClick={() => setCatalogSource(s.id)}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      catalogSource === s.id ? 'bg-[#2563EB] text-white' : 'text-[#A6B0C3] hover:text-white'
+                      catalogSource === s.id ? 'bg-[#D8FF3D] text-[#071801] text-white' : 'text-[#DCEBD2]/80 hover:text-white'
                     }`}
                   >
                     {s.label}
@@ -324,19 +324,19 @@ export function DownloadsView({
               {catalogSource === 'steam' ? (
                 <form onSubmit={handleSearchSteam} className="flex gap-2 flex-1 max-w-md">
                   <div className="relative flex-1">
-                    <SearchIcon className="w-3.5 h-3.5 text-[#8B98B0] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <SearchIcon className="w-3.5 h-3.5 text-[#DCEBD2]/65 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={steamQuery}
                       onChange={(e) => setSteamQuery(e.target.value)}
                       placeholder="Cari game di Steam Store..."
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={steamLoading}
-                    className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-semibold text-white"
+                    className="px-4 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801]"
                   >
                     {steamLoading ? 'Mencari...' : 'Cari'}
                   </button>
@@ -344,20 +344,20 @@ export function DownloadsView({
               ) : (
                 <div className="flex items-center gap-2 flex-1 max-w-md">
                   <div className="relative flex-1">
-                    <SearchIcon className="w-3.5 h-3.5 text-[#8B98B0] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <SearchIcon className="w-3.5 h-3.5 text-[#DCEBD2]/65 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={browseSearch}
                       onChange={(e) => setBrowseSearch(e.target.value)}
                       placeholder="Filter judul katalog..."
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0D2405] border border-white/12 text-xs text-white focus:outline-none focus:border-[#D8FF3D]"
                     />
                   </div>
                   {catalogSource === 'freetogame' && (
                     <select
                       value={ftgGenre}
                       onChange={(e) => setFtgGenre(e.target.value)}
-                      className="px-3 py-2 rounded-xl bg-[#121620] border border-white/12 text-xs text-[#F3F5F9]"
+                      className="px-3 py-2 rounded-xl bg-[#0D2405] border border-white/12 text-xs text-white"
                     >
                       {ftgGenres.map((gr) => (
                         <option key={gr} value={gr}>
@@ -373,16 +373,16 @@ export function DownloadsView({
             {/* Catalog Grid */}
             {catalogSource === 'freetogame' && (
               ftgLoading ? (
-                <div className="py-16 text-center text-sm text-[#8B98B0]">Memuat katalog FreeToGame...</div>
+                <div className="py-16 text-center text-sm text-[#DCEBD2]/65">Memuat katalog FreeToGame...</div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                   {filteredFtg.map((item) => (
                     <button
                       key={item.id}
                       onClick={() => openSetupForItem(item)}
-                      className="group text-left rounded-xl overflow-hidden bg-[#121620] border border-white/8 hover:border-[#60A5FA] transition flex flex-col"
+                      className="group text-left rounded-xl overflow-hidden bg-[#0D2405] border border-white/8 hover:border-[#D8FF3D] transition flex flex-col"
                     >
-                      <div className="aspect-video w-full overflow-hidden bg-[#1A202E]">
+                      <div className="aspect-video w-full overflow-hidden bg-[#12340A]">
                         <img
                           src={item.thumbnail}
                           alt={item.title}
@@ -393,14 +393,14 @@ export function DownloadsView({
                       <div className="p-3.5 flex-1 flex flex-col justify-between">
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="text-sm font-bold text-[#F3F5F9] truncate">{item.title}</span>
+                            <span className="text-sm font-bold text-white truncate">{item.title}</span>
                             <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#34D399]/12 text-[#34D399] border border-[#34D399]/25">
                               Gratis
                             </span>
                           </div>
-                          <p className="text-xs text-[#8B98B0] line-clamp-2">{item.description}</p>
+                          <p className="text-xs text-[#DCEBD2]/65 line-clamp-2">{item.description}</p>
                         </div>
-                        <div className="mt-3 pt-2 border-t border-white/6 flex items-center justify-between text-[11px] text-[#A6B0C3]">
+                        <div className="mt-3 pt-2 border-t border-white/6 flex items-center justify-between text-[11px] text-[#DCEBD2]/80">
                           <span>{item.genre}</span>
                           <span>{item.publisher}</span>
                         </div>
@@ -413,7 +413,7 @@ export function DownloadsView({
 
             {catalogSource === 'steam' && (
               steamItems.length === 0 ? (
-                <div className="py-16 text-center text-sm text-[#8B98B0]">
+                <div className="py-16 text-center text-sm text-[#DCEBD2]/65">
                   Ketik judul game di kotak pencarian Steam Store di atas untuk melihat detail, metadata, atau tombol Install Steam.
                 </div>
               ) : (
@@ -422,9 +422,9 @@ export function DownloadsView({
                     <button
                       key={item.id}
                       onClick={() => openSetupForItem(item)}
-                      className="group text-left rounded-xl overflow-hidden bg-[#121620] border border-white/8 hover:border-[#60A5FA] transition flex flex-col"
+                      className="group text-left rounded-xl overflow-hidden bg-[#0D2405] border border-white/8 hover:border-[#D8FF3D] transition flex flex-col"
                     >
-                      <div className="aspect-[2/3] w-full overflow-hidden bg-[#1A202E]">
+                      <div className="aspect-[2/3] w-full overflow-hidden bg-[#12340A]">
                         <img
                           src={item.thumbnail}
                           alt={item.title}
@@ -433,7 +433,7 @@ export function DownloadsView({
                         />
                       </div>
                       <div className="p-2.5">
-                        <div className="text-xs font-semibold text-[#F3F5F9] truncate">{item.title}</div>
+                        <div className="text-xs font-semibold text-white truncate">{item.title}</div>
                         <div className="text-[11px] text-[#66C0F4] mt-0.5">{item.genre}</div>
                       </div>
                     </button>
@@ -444,14 +444,14 @@ export function DownloadsView({
 
             {catalogSource === 'custom' && (
               customSources.length === 0 ? (
-                <div className="max-w-xl mx-auto mt-8 p-7 rounded-2xl bg-[#121620] border border-white/10 text-center">
-                  <h3 className="text-base font-bold text-[#F3F5F9] mb-2">Belum Ada Sumber BYOS</h3>
-                  <p className="text-xs text-[#A6B0C3] mb-4">
+                <div className="max-w-xl mx-auto mt-8 p-7 rounded-2xl bg-[#0D2405] border border-white/10 text-center">
+                  <h3 className="text-base font-bold text-white mb-2">Belum Ada Sumber BYOS</h3>
+                  <p className="text-xs text-[#DCEBD2]/80 mb-4">
                     Tambahkan URL JSON feed milik Anda sendiri di tab &ldquo;Sumber BYOS&rdquo;, atau gunakan tombol &ldquo;Download Link Manual&rdquo; untuk langsung mengunduh dari URL HTTP/HTTPS atau magnet.
                   </p>
                   <button
                     onClick={() => setTab('sources')}
-                    className="px-4 py-2 rounded-xl bg-[#2563EB] text-xs font-semibold text-white"
+                    className="px-4 py-2 rounded-xl bg-[#D8FF3D] text-[#071801] text-xs font-semibold text-white"
                   >
                     Kelola Sumber BYOS
                   </button>
@@ -462,21 +462,21 @@ export function DownloadsView({
                     <button
                       key={item.id}
                       onClick={() => openSetupForItem(item)}
-                      className="text-left p-4 rounded-xl bg-[#121620] border border-white/10 hover:border-[#60A5FA] transition"
+                      className="text-left p-4 rounded-xl bg-[#0D2405] border border-white/10 hover:border-[#D8FF3D] transition"
                     >
                       <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <span className="text-sm font-bold text-[#F3F5F9] line-clamp-1">{item.title}</span>
+                        <span className="text-sm font-bold text-white line-clamp-1">{item.title}</span>
                         {item.fileSize && (
-                          <span className="shrink-0 px-2 py-0.5 rounded bg-[#1A202E] text-[10px] text-[#A6B0C3]">
+                          <span className="shrink-0 px-2 py-0.5 rounded bg-[#12340A] text-[10px] text-[#DCEBD2]/80">
                             {item.fileSize}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-[#8B98B0] mb-2">
+                      <div className="text-[11px] text-[#DCEBD2]/65 mb-2">
                         {item.sourceName} • {item.uris.length} link tersedia
                       </div>
                       {item.description && (
-                        <p className="text-xs text-[#A6B0C3] line-clamp-2">{item.description}</p>
+                        <p className="text-xs text-[#DCEBD2]/80 line-clamp-2">{item.description}</p>
                       )}
                     </button>
                   ))}
@@ -489,7 +489,7 @@ export function DownloadsView({
         {tab === 'queue' && (
           <div className="space-y-3 max-w-4xl">
             {downloads.length === 0 ? (
-              <div className="py-16 text-center text-sm text-[#8B98B0]">
+              <div className="py-16 text-center text-sm text-[#DCEBD2]/65">
                 Belum ada riwayat atau antrean download. Mulai dari tab &ldquo;Jelajah Katalog&rdquo; atau tombol &ldquo;Download Link Manual&rdquo;.
               </div>
             ) : (
@@ -498,13 +498,13 @@ export function DownloadsView({
                 return (
                   <div
                     key={d.id}
-                    className="p-4 rounded-2xl bg-[#121620] border border-white/10 flex flex-col sm:flex-row gap-4 items-start sm:items-center"
+                    className="p-4 rounded-2xl bg-[#0D2405] border border-white/10 flex flex-col sm:flex-row gap-4 items-start sm:items-center"
                   >
-                    <div className="w-12 h-16 rounded-lg overflow-hidden bg-[#1A202E] shrink-0 border border-white/10">
+                    <div className="w-12 h-16 rounded-lg overflow-hidden bg-[#12340A] shrink-0 border border-white/10">
                       {d.cover ? (
                         <img src={d.cover} alt="" className="w-full h-full object-cover" />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[#8B98B0]">
+                        <div className="w-full h-full flex items-center justify-center text-[#DCEBD2]/65">
                           <DownloadIcon className="w-5 h-5" />
                         </div>
                       )}
@@ -512,27 +512,27 @@ export function DownloadsView({
 
                     <div className="flex-1 min-w-0 w-full">
                       <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <span className="text-sm font-bold text-[#F3F5F9] truncate">{d.title}</span>
+                        <span className="text-sm font-bold text-white truncate">{d.title}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badge.cls}`}>
                           {badge.label}
                         </span>
                       </div>
 
-                      <div className="text-[11px] font-mono text-[#8B98B0] truncate mb-2">
+                      <div className="text-[11px] font-mono text-[#DCEBD2]/65 truncate mb-2">
                         {d.destFolder || d.targetDir || d.url}
                       </div>
 
                       {(d.status === 'downloading' || d.status === 'paused' || d.status === 'extracting') && (
                         <div>
-                          <div className="w-full h-2 rounded-full bg-[#0B0D12] overflow-hidden mb-1.5">
+                          <div className="w-full h-2 rounded-full bg-[#041000] overflow-hidden mb-1.5">
                             <div
                               className={`h-full transition-all duration-200 ${
-                                d.status === 'paused' ? 'bg-[#FBBF24]' : 'bg-[#60A5FA]'
+                                d.status === 'paused' ? 'bg-[#FBBF24]' : 'bg-[#D8FF3D]'
                               }`}
                               style={{ width: `${d.percent || 0}%` }}
                             />
                           </div>
-                          <div className="flex flex-wrap items-center justify-between text-[11px] text-[#A6B0C3]">
+                          <div className="flex flex-wrap items-center justify-between text-[11px] text-[#DCEBD2]/80">
                             <span>
                               {formatBytes(d.downloadedBytes)}
                               {d.totalBytes ? ` / ${formatBytes(d.totalBytes)} (${d.percent}%)` : ''}
@@ -556,7 +556,7 @@ export function DownloadsView({
                       {d.status === 'downloading' && (
                         <button
                           onClick={() => window.api.pauseDownload(d.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-xs font-medium text-[#F3F5F9]"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-xs font-medium text-white"
                         >
                           <PauseIcon className="w-3.5 h-3.5" />
                           Pause
@@ -565,7 +565,7 @@ export function DownloadsView({
                       {(d.status === 'paused' || d.status === 'error') && (
                         <button
                           onClick={() => window.api.resumeDownload(d.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-semibold text-white"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801]"
                         >
                           <PlayIcon className="w-3.5 h-3.5" />
                           Lanjutkan
@@ -583,7 +583,7 @@ export function DownloadsView({
                         <>
                           <button
                             onClick={() => window.api.openDownloadFolder(d.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-xs font-medium text-[#F3F5F9]"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-xs font-medium text-white"
                           >
                             <FolderIcon className="w-3.5 h-3.5" />
                             Folder
@@ -601,7 +601,7 @@ export function DownloadsView({
                           const res = await window.api.removeDownload(d.id);
                           if (res?.downloads) onDownloadsChange(res.downloads);
                         }}
-                        className="p-1.5 rounded-lg text-[#8B98B0] hover:text-[#F87171] hover:bg-white/6"
+                        className="p-1.5 rounded-lg text-[#DCEBD2]/65 hover:text-[#F87171] hover:bg-white/6"
                         title="Hapus dari daftar"
                       >
                         <TrashIcon className="w-4 h-4" />
@@ -616,8 +616,8 @@ export function DownloadsView({
 
         {tab === 'sources' && (
           <div className="max-w-3xl space-y-5">
-            <form onSubmit={handleAddCustomFeed} className="p-5 rounded-2xl bg-[#121620] border border-white/10 space-y-3">
-              <label className="block text-xs font-semibold text-[#A6B0C3]">
+            <form onSubmit={handleAddCustomFeed} className="p-5 rounded-2xl bg-[#0D2405] border border-white/10 space-y-3">
+              <label className="block text-xs font-semibold text-[#DCEBD2]/80">
                 Tambah URL JSON Feed Sendiri (BYOS — Server Pribadi / Katalog Indie)
               </label>
               <div className="flex gap-2">
@@ -626,19 +626,19 @@ export function DownloadsView({
                   value={newFeedUrl}
                   onChange={(e) => setNewFeedUrl(e.target.value)}
                   placeholder="https://example.com/my-games-feed.json"
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/12 text-sm font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#041000] border border-white/12 text-sm font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   required
                 />
                 <button
                   type="submit"
                   disabled={addingFeed}
-                  className="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-semibold text-white disabled:opacity-60"
+                  className="px-4 py-2.5 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] disabled:opacity-60"
                 >
                   {addingFeed ? 'Memeriksa...' : 'Tambah Sumber'}
                 </button>
               </div>
-              <p className="text-[11px] text-[#8B98B0]">
-                Mendukung format standar <code className="text-[#A6B0C3]">&#123; &quot;name&quot;: &quot;...&quot;, &quot;downloads&quot;: [&#123; &quot;title&quot;: &quot;...&quot;, &quot;uris&quot;: [&quot;https://...&quot;, &quot;magnet:?...&quot;], &quot;fileSize&quot;: &quot;...&quot; &#125;] &#125;</code>.
+              <p className="text-[11px] text-[#DCEBD2]/65">
+                Mendukung format standar <code className="text-[#DCEBD2]/80">&#123; &quot;name&quot;: &quot;...&quot;, &quot;downloads&quot;: [&#123; &quot;title&quot;: &quot;...&quot;, &quot;uris&quot;: [&quot;https://...&quot;, &quot;magnet:?...&quot;], &quot;fileSize&quot;: &quot;...&quot; &#125;] &#125;</code>.
               </p>
             </form>
 
@@ -646,12 +646,12 @@ export function DownloadsView({
               {customSources.map((src) => (
                 <div
                   key={src.id}
-                  className="p-4 rounded-xl bg-[#121620] border border-white/10 flex items-center justify-between gap-4"
+                  className="p-4 rounded-xl bg-[#0D2405] border border-white/10 flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#F3F5F9]">{src.name}</div>
-                    <div className="text-xs font-mono text-[#8B98B0] truncate">{src.url}</div>
-                    <div className="text-[11px] text-[#A6B0C3] mt-0.5">{src.itemCount} item tersedia</div>
+                    <div className="text-sm font-bold text-white">{src.name}</div>
+                    <div className="text-xs font-mono text-[#DCEBD2]/65 truncate">{src.url}</div>
+                    <div className="text-[11px] text-[#DCEBD2]/80 mt-0.5">{src.itemCount} item tersedia</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
@@ -664,7 +664,7 @@ export function DownloadsView({
                           onToast(`Sumber "${src.name}" diperbarui.`, 'success');
                         }
                       }}
-                      className="p-2 rounded-lg bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-[#F3F5F9]"
+                      className="p-2 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-white"
                       title="Refresh feed"
                     >
                       <RefreshIcon className="w-4 h-4" />
@@ -690,14 +690,14 @@ export function DownloadsView({
       {/* Download Setup & Metadata Preview Modal */}
       {setupModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-[#121620] border border-white/14 shadow-2xl overflow-hidden">
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-[#0D2405] border border-white/14 shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-              <h2 className="text-base font-bold text-[#F3F5F9]">
+              <h2 className="text-base font-bold text-white">
                 {setupModal.isManual ? 'Download dari Link Manual' : setupModal.title}
               </h2>
               <button
                 onClick={() => setSetupModal(null)}
-                className="p-1.5 rounded-lg text-[#8B98B0] hover:text-white hover:bg-white/8"
+                className="p-1.5 rounded-lg text-[#DCEBD2]/65 hover:text-white hover:bg-white/8"
               >
                 <CloseIcon className="w-4 h-4" />
               </button>
@@ -705,8 +705,8 @@ export function DownloadsView({
 
             <form onSubmit={handleStartDownload} className="flex-1 overflow-y-auto p-6 space-y-4">
               {/* Metadata Preview Card */}
-              <div className="flex gap-4 p-4 rounded-xl bg-[#0B0D12] border border-white/10">
-                <div className="w-20 aspect-[2/3] rounded-lg overflow-hidden bg-[#1A202E] shrink-0">
+              <div className="flex gap-4 p-4 rounded-xl bg-[#041000] border border-white/10">
+                <div className="w-20 aspect-[2/3] rounded-lg overflow-hidden bg-[#12340A] shrink-0">
                   {(metaPreview?.coverUrl || setupModal.item?.thumbnail) && (
                     <img
                       src={metaPreview?.coverUrl || setupModal.item?.thumbnail}
@@ -717,21 +717,21 @@ export function DownloadsView({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs font-bold text-[#60A5FA]">
+                    <span className="text-xs font-bold text-[#D8FF3D]">
                       {previewLoading ? 'Mengambil metadata...' : 'Preview Metadata Otomatis'}
                     </span>
                     {metaPreview?.metadata?.rating && (
                       <span className="text-xs text-[#FBBF24]">★ {metaPreview.metadata.rating}</span>
                     )}
                   </div>
-                  <div className="text-sm font-bold text-[#F3F5F9] truncate">
+                  <div className="text-sm font-bold text-white truncate">
                     {metaPreview?.matchedName || setupModal.title || 'Game Baru'}
                   </div>
-                  <div className="text-[11px] text-[#8B98B0] mt-0.5">
+                  <div className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
                     {(metaPreview?.metadata?.genres || []).join(', ') || setupModal.item?.genre || 'PC Game'}
                     {metaPreview?.metadata?.released ? ` • ${metaPreview.metadata.released}` : ''}
                   </div>
-                  <p className="text-xs text-[#A6B0C3] line-clamp-2 mt-1.5">
+                  <p className="text-xs text-[#DCEBD2]/80 line-clamp-2 mt-1.5">
                     {metaPreview?.metadata?.description || setupModal.item?.description || 'Klik "Cek Metadata" untuk mengambil poster & info game otomatis.'}
                   </p>
                 </div>
@@ -739,21 +739,21 @@ export function DownloadsView({
 
               {/* Title + Metadata Fetch */}
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Judul Game</label>
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Judul Game</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={setupModal.title}
                     onChange={(e) => setSetupModal((p) => ({ ...p, title: e.target.value }))}
                     placeholder="Contoh: Celeste"
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-sm text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-sm text-white focus:outline-none focus:border-[#D8FF3D]"
                     required
                   />
                   <button
                     type="button"
                     onClick={handleFetchPreview}
                     disabled={previewLoading}
-                    className="px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-semibold text-[#F3F5F9]"
+                    className="px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-white"
                   >
                     Cek Metadata
                   </button>
@@ -762,8 +762,8 @@ export function DownloadsView({
 
               {/* Quick actions for FreeToGame / Steam Store items without direct file URL */}
               {setupModal.item && (!setupModal.item.uris || setupModal.item.uris.length === 0) && (
-                <div className="p-3.5 rounded-xl bg-[#1A202E] border border-white/10 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-[#A6B0C3]">
+                <div className="p-3.5 rounded-xl bg-[#12340A] border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[#DCEBD2]/80">
                     Item katalog resmi ini tidak menyediakan file zip langsung — install lewat Steam atau buka halaman resmi:
                   </span>
                   <div className="flex gap-2">
@@ -781,7 +781,7 @@ export function DownloadsView({
                       <button
                         type="button"
                         onClick={() => window.api.openExternalUrl(setupModal.item.officialUrl)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B0D12] border border-white/14 text-xs font-semibold text-[#F3F5F9]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#041000] border border-white/14 text-xs font-semibold text-white"
                       >
                         <ExternalLinkIcon className="w-3.5 h-3.5" />
                         Halaman Resmi
@@ -794,11 +794,11 @@ export function DownloadsView({
               {/* Choose among multiple URIs if BYOS item has several */}
               {setupModal.item?.uris?.length > 1 && (
                 <div>
-                  <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Pilih Mirror / Link</label>
+                  <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Pilih Mirror / Link</label>
                   <select
                     value={setupModal.url}
                     onChange={(e) => setSetupModal((p) => ({ ...p, url: e.target.value }))}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white"
                   >
                     {setupModal.item.uris.map((u) => (
                       <option key={u} value={u}>
@@ -811,7 +811,7 @@ export function DownloadsView({
 
               {/* Direct URL / Magnet Input */}
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">
                   URL Download (Direct HTTPS .zip/.exe atau Magnet)
                 </label>
                 <input
@@ -819,27 +819,27 @@ export function DownloadsView({
                   value={setupModal.url}
                   onChange={(e) => setSetupModal((p) => ({ ...p, url: e.target.value }))}
                   placeholder="https://... atau magnet:?xt=urn:btih:..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9] focus:outline-none focus:border-[#60A5FA]"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white focus:outline-none focus:border-[#D8FF3D]"
                   required
                 />
               </div>
 
               {/* Target Directory */}
               <div>
-                <label className="block text-xs font-medium text-[#A6B0C3] mb-1.5">Direktori Tujuan Download</label>
+                <label className="block text-xs font-medium text-[#DCEBD2]/80 mb-1.5">Direktori Tujuan Download</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={setupModal.targetDir}
                     onChange={(e) => setSetupModal((p) => ({ ...p, targetDir: e.target.value }))}
                     placeholder="Contoh: D:\Games"
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#0B0D12] border border-white/12 text-xs font-mono text-[#F3F5F9]"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs font-mono text-white"
                     required={!setupModal.url.trim().toLowerCase().startsWith('magnet:')}
                   />
                   <button
                     type="button"
                     onClick={handlePickDownloadDir}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/12 text-xs font-medium text-[#F3F5F9]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
                   >
                     <FolderIcon className="w-4 h-4" />
                     Pilih Folder
@@ -849,21 +849,21 @@ export function DownloadsView({
 
               {/* Options */}
               <div className="flex flex-wrap gap-5 pt-1">
-                <label className="flex items-center gap-2 text-xs text-[#A6B0C3] cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#DCEBD2]/80 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={setupModal.autoExtract}
                     onChange={(e) => setSetupModal((p) => ({ ...p, autoExtract: e.target.checked }))}
-                    className="accent-[#60A5FA]"
+                    className="accent-[#D8FF3D]"
                   />
                   Auto-extract jika file `.zip`
                 </label>
-                <label className="flex items-center gap-2 text-xs text-[#A6B0C3] cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#DCEBD2]/80 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={setupModal.autoAddToLibrary}
                     onChange={(e) => setSetupModal((p) => ({ ...p, autoAddToLibrary: e.target.checked }))}
-                    className="accent-[#60A5FA]"
+                    className="accent-[#D8FF3D]"
                   />
                   Otomatis masukkan ke Library setelah selesai
                 </label>
@@ -873,13 +873,13 @@ export function DownloadsView({
                 <button
                   type="button"
                   onClick={() => setSetupModal(null)}
-                  className="px-4 py-2 rounded-xl bg-[#1A202E] hover:bg-[#232B3D] border border-white/10 text-xs font-medium text-[#A6B0C3]"
+                  className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-xs font-medium text-[#DCEBD2]/80"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#F3F5F9] hover:bg-white text-xs font-bold text-[#0B0D12]"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] shadow-[2px_2px_0_#020800]"
                 >
                   <DownloadIcon className="w-4 h-4" />
                   {setupModal.url.trim().toLowerCase().startsWith('magnet:')

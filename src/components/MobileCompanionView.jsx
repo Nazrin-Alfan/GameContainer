@@ -87,8 +87,23 @@ export function MobileCompanionView() {
   const [pairError, setPairError] = useState('');
 
   const [connState, setConnState] = useState('disconnected');
-  const [activeTab, setActiveTab] = useState('ai');
-  const [moreSection, setMoreSection] = useState('system'); // 'system' | 'capture' | 'notes'
+  const [activeTab, setActiveTab] = useState(() => {
+    const qTab = new URLSearchParams(window.location.search).get('tab');
+    if (qTab === 'map' || qTab === 'ai' || qTab === 'home' || qTab === 'audio' || qTab === 'perf') {
+      return qTab;
+    }
+    if (qTab === 'lore' || qTab === 'notes' || qTab === 'capture' || qTab === 'system') {
+      return 'more';
+    }
+    return 'ai';
+  });
+  const [moreSection, setMoreSection] = useState(() => {
+    const qTab = new URLSearchParams(window.location.search).get('tab');
+    if (qTab === 'lore' || qTab === 'notes' || qTab === 'capture' || qTab === 'system') {
+      return qTab;
+    }
+    return 'system';
+  }); // 'system' | 'capture' | 'notes' | 'lore'
   const [toast, setToast] = useState(null);
 
   const [state, setState] = useState({
@@ -97,7 +112,11 @@ export function MobileCompanionView() {
     games: [],
     settings: {},
   });
-  const [aiContextGameId, setAiContextGameId] = useState('auto');
+  const [aiContextGameId, setAiContextGameId] = useState(
+    () => new URLSearchParams(window.location.search).get('gameId') || 'auto'
+  );
+  const [loreEntries, setLoreEntries] = useState([]);
+  const [selectedLoreEntry, setSelectedLoreEntry] = useState(null);
   const [libraryQuery, setLibraryQuery] = useState('');
   const [confirmKillGameId, setConfirmKillGameId] = useState('');
   const [confirmKillPid, setConfirmKillPid] = useState(null);
@@ -365,8 +384,40 @@ export function MobileCompanionView() {
     };
   }, [authenticated, state.activeGame?.id, state.activeGame?.liveStateReaderEnabled, state.activeGame?.safetyVerdict]);
 
-  // Notes per active game
-  const notesKey = state.activeGame?.id || 'global';
+  // Notes & Lore Codex per active or deep-linked game
+  const loreGameId =
+    aiContextGameId && aiContextGameId !== 'auto'
+      ? aiContextGameId
+      : state.activeGame?.id || 'global';
+  const notesKey = state.activeGame?.id || (aiContextGameId !== 'auto' ? aiContextGameId : 'global');
+
+  useEffect(() => {
+    if (!authenticated) return undefined;
+    let alive = true;
+    window.api
+      .loreList?.(loreGameId)
+      .then((list) => {
+        if (!alive || !Array.isArray(list)) return;
+        setLoreEntries(list);
+        const requestedLoreId = new URLSearchParams(window.location.search).get('loreId');
+        if (requestedLoreId) {
+          const match = list.find((e) => e.id === requestedLoreId);
+          if (match) setSelectedLoreEntry(match);
+        }
+      })
+      .catch(() => {});
+    const unsubLore = window.api.onLoreArchiveUpdated?.((payload) => {
+      if (!alive || !Array.isArray(payload?.entries)) return;
+      if (payload.gameId === loreGameId) {
+        setLoreEntries(payload.entries);
+      }
+    });
+    return () => {
+      alive = false;
+      unsubLore?.();
+    };
+  }, [authenticated, loreGameId]);
+
   useEffect(() => {
     if (!authenticated) return undefined;
     let alive = true;
@@ -1217,17 +1268,18 @@ export function MobileCompanionView() {
 
         {activeTab === 'more' && (
           <div className="flex-1 min-h-0 flex flex-col">
-            <div className="shrink-0 px-3.5 pt-3 pb-2 flex gap-2">
+            <div className="shrink-0 px-3.5 pt-3 pb-2 flex gap-1.5 overflow-x-auto">
               {[
-                { id: 'system', label: 'Sistem & HUD' },
-                { id: 'capture', label: 'Galeri Capture' },
-                { id: 'notes', label: 'Catatan Game' },
+                { id: 'lore', label: `Lore (${loreEntries.length})` },
+                { id: 'notes', label: 'Catatan' },
+                { id: 'capture', label: 'Capture' },
+                { id: 'system', label: 'Sistem' },
               ].map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => setMoreSection(s.id)}
-                  className={`flex-1 py-2 rounded-xl text-xs font-bold border transition ${
+                  className={`flex-1 min-w-[78px] py-2 px-2 rounded-xl text-xs font-bold border transition whitespace-nowrap ${
                     moreSection === s.id
                       ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
                       : 'bg-[#0D2405] border-white/12 text-[#DCEBD2]'
@@ -1487,6 +1539,74 @@ export function MobileCompanionView() {
                     </div>
                   )}
                 </div>
+              )}
+
+              {moreSection === 'lore' && (
+                <section className="space-y-3">
+                  {selectedLoreEntry ? (
+                    <div className="p-4 rounded-2xl bg-[#0D2405] border border-[#D8FF3D]/40 space-y-3">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLoreEntry(null)}
+                          className="px-2.5 py-1 rounded-lg bg-[#041000] border border-white/15 text-xs font-bold text-[#D8FF3D]"
+                        >
+                          ← Daftar
+                        </button>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#C7A6FF] truncate">
+                          {selectedLoreEntry.gameName || 'Lore Codex'}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-extrabold text-white">{selectedLoreEntry.title}</h3>
+                      <div className="text-[13.5px] leading-[1.7] text-[#DCEBD2] whitespace-pre-wrap">
+                        {selectedLoreEntry.content}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 rounded-2xl bg-[#0D2405] border border-white/12 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#D8FF3D]">
+                          Lore Codex ({loreEntries.length})
+                        </span>
+                        {state.games.length > 0 && (
+                          <select
+                            value={loreGameId}
+                            onChange={(e) => setAiContextGameId(e.target.value)}
+                            className="max-w-[165px] px-2 py-1 rounded-lg bg-[#041000] border border-white/15 text-[11px] text-white"
+                          >
+                            <option value="auto">Otomatis / Global</option>
+                            {state.games.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      {loreEntries.length === 0 ? (
+                        <p className="text-xs text-[#DCEBD2]/65 leading-relaxed">
+                          Belum ada buku, surat, atau jurnal tersimpan untuk game ini. Tekan <code className="text-[#D8FF3D]">Ctrl+Shift+B</code> di PC untuk mengarsipkan bacaan in-game.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {loreEntries.map((entry) => (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              onClick={() => setSelectedLoreEntry(entry)}
+                              className="w-full text-left p-3 rounded-xl bg-[#041000]/80 border border-white/10 hover:border-[#D8FF3D]/60 transition"
+                            >
+                              <div className="text-xs font-bold text-white truncate">{entry.title}</div>
+                              <div className="text-[11px] text-[#DCEBD2]/65 line-clamp-2 mt-0.5">
+                                {entry.summary || entry.content?.replace(/^#+\s*/gm, '').slice(0, 120)}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
               )}
 
               {moreSection === 'notes' && (

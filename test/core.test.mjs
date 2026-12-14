@@ -3016,3 +3016,33 @@ test('Open-source catalog priority, Native Map Pack, BotW Save Auto-Hide, and Wa
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('harmonizeUnrenderedRgb perceptually grades cover colors for UNRENDERED', () => {
+  const esbuild = require('../node_modules/esbuild');
+  const raw = fs.readFileSync(path.resolve(import.meta.dirname, '../src/utils/ambientColor.js'), 'utf8');
+  const { code } = esbuild.transformSync(raw, { loader: 'js', format: 'cjs' });
+  const mod = { exports: {} };
+  const fn = new Function('exports', 'module', code);
+  fn(mod.exports, mod);
+  const { harmonizeUnrenderedRgb } = mod.exports;
+
+  const muddy = harmonizeUnrenderedRgb(98, 86, 62, 'primary');
+  assert.equal(Array.isArray(muddy), true);
+  assert.equal(muddy.length, 3);
+  for (const ch of muddy) {
+    assert.equal(Number.isInteger(ch), true);
+    assert.ok(ch >= 0 && ch <= 255);
+  }
+  assert.ok(muddy[1] > 100);
+
+  const neonPurple = harmonizeUnrenderedRgb(120, 60, 220, 'secondary');
+  assert.equal(neonPurple.length, 3);
+  assert.ok(neonPurple[2] > neonPurple[1]);
+  assert.ok(neonPurple[0] >= 0 && neonPurple[2] <= 255);
+
+  const clamped = harmonizeUnrenderedRgb(-20, 999, NaN, 'primary');
+  assert.equal(clamped.length, 3);
+  for (const ch of clamped) {
+    assert.ok(ch >= 0 && ch <= 255);
+  }
+});

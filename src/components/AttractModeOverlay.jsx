@@ -4,7 +4,7 @@ import { TrailerBackdrop } from './TrailerBackdrop.jsx';
 import { WebGLAuroraCanvas } from './WebGLAuroraCanvas.jsx';
 import { extractAmbientPalette } from '../utils/ambientColor.js';
 
-export function AttractModeOverlay({ open, games, themePreset = 'obsidian-ps5', onWake }) {
+export function AttractModeOverlay({ open, games, themePreset = 'unrendered', onWake }) {
   const showcaseList = useMemo(() => {
     const preferred = games.filter((g) => g.metadata?.trailerUrl || g.hero || g.cover);
     preferred.sort((a, b) => {
@@ -18,8 +18,8 @@ export function AttractModeOverlay({ open, games, themePreset = 'obsidian-ps5', 
   const [idx, setIdx] = useState(0);
   const [logoFailed, setLogoFailed] = useState(false);
   const [palette, setPalette] = useState({
-    primary: '96, 165, 250',
-    secondary: '167, 139, 250',
+    primary: '216, 255, 61',
+    secondary: '136, 76, 250',
   });
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
@@ -82,67 +82,77 @@ export function AttractModeOverlay({ open, games, themePreset = 'obsidian-ps5', 
           exit={{ opacity: 0 }}
           transition={{ duration: 0.6 }}
           onClick={onWake}
-          className="fixed inset-0 z-[80] bg-[#05070B] text-[#F3F5F9] overflow-hidden cursor-none select-none"
+          className="fixed inset-0 z-[80] bg-[#041000] text-[#DCEBD2] overflow-hidden cursor-none select-none p-3"
         >
-          <div className="absolute inset-0">
-            <TrailerBackdrop
-              game={current}
-              trailerUrl={current.metadata?.trailerUrl || ''}
-              enabled
-              prefer1080p
-              startDelayMs={500}
-              videoOpacityClass="opacity-95"
-              muted
-            />
-            <WebGLAuroraCanvas
-              primaryRgb={palette.primary}
-              secondaryRgb={palette.secondary}
-              themePreset={themePreset}
-              className="absolute inset-0 opacity-75"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#05070B] via-transparent to-[#05070B]/45" />
-          </div>
+          <div className="unr-frame relative w-full h-full overflow-hidden">
+            <span className="unr-corner unr-corner--tl" />
+            <span className="unr-corner unr-corner--tr" />
+            <span className="unr-corner unr-corner--bl" />
+            <span className="unr-corner unr-corner--br" />
 
-          <div className="relative z-10 h-full flex flex-col justify-between p-12">
-            <div className="flex items-center justify-between">
-              <span className="glass-pill px-4 py-1.5 rounded-full text-xs font-bold tracking-widest uppercase text-[#A6B0C3]">
-                Cinema Attract Showcase
-              </span>
-              <span className="text-3xl font-black tracking-tight text-[#F3F5F9]/85 tabular-nums drop-shadow-xl">
-                {clock}
-              </span>
+            <div className="absolute inset-0">
+              <TrailerBackdrop
+                game={current}
+                trailerUrl={current.metadata?.trailerUrl || ''}
+                enabled
+                prefer1080p
+                startDelayMs={500}
+                videoOpacityClass="opacity-95"
+                muted
+              />
+              <WebGLAuroraCanvas
+                primaryRgb={palette.primary}
+                secondaryRgb={palette.secondary}
+                themePreset={themePreset}
+                pulseKey={current.id}
+                className="absolute inset-0 opacity-80"
+              />
+              <div className="unr-bayer-dither absolute inset-0" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#071801] via-transparent to-[#071801]/55" />
             </div>
 
-            <div className="flex items-end justify-between gap-6">
-              <motion.div
-                key={current.id}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-                className="max-w-xl"
-              >
-                {current.logo && !logoFailed ? (
-                  <img
-                    src={current.logo}
-                    alt={current.name}
-                    onError={() => setLogoFailed(true)}
-                    className="max-h-28 max-w-md object-contain mb-3 drop-shadow-[0_14px_34px_rgba(0,0,0,0.95)]"
-                  />
-                ) : (
-                  <h2 className="text-4xl md:text-5xl font-black tracking-tight text-[#F3F5F9] mb-2 drop-shadow-2xl">
-                    {current.name}
-                  </h2>
-                )}
-                {current.metadata?.genres?.length > 0 && (
-                  <div className="text-xs font-semibold uppercase tracking-widest text-[#A6B0C3]">
-                    {current.metadata.genres.slice(0, 3).join(' • ')}
-                  </div>
-                )}
-              </motion.div>
+            <div className="relative z-10 h-full flex flex-col justify-between p-10">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-[7px] bg-[#071801]/80 backdrop-blur-md border border-[#D8FF3D]/60 unr-kicker text-[8px] text-[#D8FF3D]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
+                  UNRENDERED // CINEMA ATTRACT
+                </span>
+                <span className="unr-terminal text-4xl text-white tabular-nums drop-shadow-xl">
+                  {clock}
+                </span>
+              </div>
 
-              <span className="glass-pill px-4 py-2 rounded-full text-xs font-medium text-[#A6B0C3]">
-                Gerakkan mouse atau tekan tombol apa saja untuk kembali
-              </span>
+              <div className="flex items-end justify-between gap-6">
+                <motion.div
+                  key={current.id}
+                  initial={{ opacity: 0, y: 18 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5 }}
+                  className="max-w-xl"
+                >
+                  {current.logo && !logoFailed ? (
+                    <img
+                      src={current.logo}
+                      alt={current.name}
+                      onError={() => setLogoFailed(true)}
+                      className="max-h-28 max-w-md object-contain mb-3 drop-shadow-[0_14px_34px_rgba(0,0,0,0.95)]"
+                    />
+                  ) : (
+                    <h2 className="unr-hero-title text-5xl md:text-6xl uppercase text-white mb-2 leading-[0.94]">
+                      {current.name}
+                    </h2>
+                  )}
+                  {current.metadata?.genres?.length > 0 && (
+                    <div className="unr-kicker text-[8px] uppercase text-[#D8FF3D]/90">
+                      {current.metadata.genres.slice(0, 3).join(' · ')}
+                    </div>
+                  )}
+                </motion.div>
+
+                <span className="px-4 py-2 rounded-[8px] bg-[#071801]/80 backdrop-blur-md border border-[#D8FF3D]/45 text-xs font-semibold text-[#DCEBD2]">
+                  Gerakkan mouse atau tekan tombol apa saja untuk kembali
+                </span>
+              </div>
             </div>
           </div>
         </motion.div>
