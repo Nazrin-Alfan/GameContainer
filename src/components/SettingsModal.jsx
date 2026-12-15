@@ -471,13 +471,13 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="unr-modal-panel w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div className="unr-modal-panel w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
         <span className="unr-corner unr-corner--tl" />
         <span className="unr-corner unr-corner--tr" />
         <span className="unr-corner unr-corner--bl" />
         <span className="unr-corner unr-corner--br" />
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
+        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
           <h2 className="unr-tech text-sm text-white">PENGATURAN UNRENDERED LAUNCHER</h2>
           <button
             type="button"
@@ -490,7 +490,7 @@ export function SettingsModal({
         </div>
 
         {/* Category Tabs */}
-        <div className="flex gap-1 px-6 pt-3 border-b border-white/10 overflow-x-auto no-scrollbar">
+        <div className="shrink-0 flex items-center gap-1 px-6 pt-2.5 border-b border-white/10 bg-[#041000]/40 overflow-x-auto no-scrollbar">
           {[
             { id: 'general', label: 'Umum & Launch' },
             { id: 'library', label: 'Launcher & Emulator' },
@@ -503,7 +503,7 @@ export function SettingsModal({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition ${
+              className={`shrink-0 whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold border-b-2 transition ${
                 tab === t.id
                   ? 'border-[#D8FF3D] text-white'
                   : 'border-transparent text-[#DCEBD2]/65 hover:text-white'
@@ -514,7 +514,7 @@ export function SettingsModal({
           ))}
         </div>
 
-        <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
+        <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           {tab === 'general' && (
             <>
               <div>

@@ -238,7 +238,7 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
         <span className="unr-corner unr-corner--bl" />
         <span className="unr-corner unr-corner--br" />
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
+        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
           <div className="flex items-center gap-4">
             <h2 className="unr-tech text-sm text-white">EDIT GAME</h2>
             <div className="flex rounded-lg bg-[#041000] p-1 border border-[#D8FF3D]/20">
