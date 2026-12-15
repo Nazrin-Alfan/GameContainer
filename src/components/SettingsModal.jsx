@@ -154,6 +154,7 @@ export function SettingsModal({
   const [mobileInterfaceIp, setMobileInterfaceIp] = useState(String(settings?.mobileCompanionInterfaceIp || ''));
   const [mobileCopyMsg, setMobileCopyMsg] = useState('');
   const [mobileError, setMobileError] = useState('');
+  const [updaterState, setUpdaterState] = useState(null);
 
   useEffect(() => {
     if (tab !== 'mobile') return undefined;
@@ -211,8 +212,18 @@ export function SettingsModal({
         if (alive && st) setGameBarStatus(st);
       })
       .catch(() => {});
+    window.api
+      .updaterGetState?.()
+      .then((st) => {
+        if (alive && st) setUpdaterState(st);
+      })
+      .catch(() => {});
+    const unsubUpdater = window.api.onUpdaterStateChanged?.((st) => {
+      if (alive && st) setUpdaterState(st);
+    });
     return () => {
       alive = false;
+      unsubUpdater?.();
     };
   }, [tab]);
 
@@ -599,16 +610,19 @@ export function SettingsModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {[
                       { id: 'unrendered', name: 'UNRENDERED (Default)', desc: 'Phosphor emerald, lime #D8FF3D & ordered-dither' },
-                      { id: 'obsidian-ps5', name: 'UNRENDERED Obsidian', desc: 'Sutra aura gelap elegan' },
-                      { id: 'cyber-deck', name: 'Neon Cyber Deck', desc: 'Grid perspektif & cyan' },
-                      { id: 'frosted-glass', name: 'Frosted Emerald', desc: 'Kaca buram bercahaya' },
+                      { id: 'obsidian-ps5', name: 'Obsidian Cinema', desc: 'Biru obsidian gelap & sutra perak konsol' },
+                      { id: 'cyber-deck', name: 'Neon Cyber Deck', desc: 'Grid perspektif cyan & magenta' },
+                      { id: 'frosted-glass', name: 'Frosted Emerald', desc: 'Kaca buram mint & violet bercahaya' },
                     ].map((preset) => {
                       const active = (form.themePreset || 'unrendered') === preset.id;
                       return (
                         <button
                           key={preset.id}
                           type="button"
-                          onClick={() => setForm((p) => ({ ...p, themePreset: preset.id }))}
+                          onClick={() => {
+                            setForm((p) => ({ ...p, themePreset: preset.id }));
+                            onSaveSettings?.({ themePreset: preset.id });
+                          }}
                           className={`p-3 rounded-xl border text-left transition ${
                             active
                               ? 'bg-[#12340A] border-[#D8FF3D]'
@@ -877,6 +891,94 @@ export function SettingsModal({
                       Pilih
                     </button>
                   </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-white">Pembaruan Aplikasi (GitHub Releases)</span>
+                        {updaterState?.currentVersion && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#12340A] border border-[#D8FF3D]/35 text-[11px] font-bold text-[#D8FF3D]">
+                            v{updaterState.currentVersion}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#DCEBD2]/65 mt-0.5">
+                        {updaterState?.status === 'checking' && 'Memeriksa rilis terbaru di GitHub...'}
+                        {updaterState?.status === 'available' &&
+                          `Versi v${updaterState.latestVersion} tersedia. Konfirmasi di bawah untuk mulai mengunduh.`}
+                        {updaterState?.status === 'downloading' &&
+                          `Mengunduh v${updaterState.latestVersion} (${updaterState.progressPercent || 0}%)...`}
+                        {updaterState?.status === 'downloaded' &&
+                          `v${updaterState.latestVersion} selesai diunduh dan siap dipasang.`}
+                        {updaterState?.status === 'not-available' && 'Launcher sudah menggunakan versi terbaru.'}
+                        {(updaterState?.status === 'error' || updaterState?.status === 'unsupported') &&
+                          (updaterState.error || 'Gagal memeriksa pembaruan.')}
+                        {(!updaterState || updaterState.status === 'idle') &&
+                          'Cek update dari repository GitHub. Launcher selalu meminta konfirmasi sebelum mengunduh.'}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={updaterState?.status === 'checking' || updaterState?.status === 'downloading'}
+                        onClick={() => window.api.updaterCheck?.()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] disabled:opacity-50 border border-white/12 text-xs font-semibold text-white transition"
+                      >
+                        <RefreshIcon
+                          className={`w-3.5 h-3.5 ${updaterState?.status === 'checking' ? 'animate-spin' : ''}`}
+                        />
+                        {updaterState?.status === 'checking' ? 'Mengecek...' : 'Cek Update'}
+                      </button>
+
+                      {(updaterState?.status === 'available' ||
+                        (updaterState?.status === 'error' && updaterState?.latestVersion)) && (
+                        <button
+                          type="button"
+                          onClick={() => window.api.updaterDownload?.()}
+                          className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition"
+                        >
+                          Unduh v{updaterState.latestVersion}
+                        </button>
+                      )}
+
+                      {updaterState?.status === 'downloaded' && (
+                        <button
+                          type="button"
+                          onClick={() => window.api.updaterInstall?.()}
+                          className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition"
+                        >
+                          Restart &amp; Pasang
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {updaterState?.status === 'downloading' && (
+                    <div className="h-2 w-full rounded-full bg-[#12340A] overflow-hidden">
+                      <div
+                        className="h-full bg-[#D8FF3D] transition-all duration-200"
+                        style={{ width: `${updaterState.progressPercent || 0}%` }}
+                      />
+                    </div>
+                  )}
+
+                  <label className="flex items-center justify-between pt-2 border-t border-white/8 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-medium text-white">Cek pembaruan otomatis saat launcher dibuka</div>
+                      <div className="text-[11px] text-[#DCEBD2]/60">
+                        Hanya mengecek di latar belakang; unduhan tetap menunggu konfirmasi Anda.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={form.autoCheckUpdates !== false}
+                      onChange={(e) => setForm((p) => ({ ...p, autoCheckUpdates: e.target.checked }))}
+                      className="w-4 h-4 accent-[#D8FF3D]"
+                    />
+                  </label>
                 </div>
 
                 <div className="flex justify-end pt-1">

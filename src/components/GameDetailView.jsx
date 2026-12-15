@@ -49,6 +49,7 @@ export function GameDetailView({
   themePreset = 'unrendered',
   ambientPalette,
   autoPlayTrailers = true,
+  inputMode = 'pointer',
   focusedActionIndex = 0,
   showFocusRing = false,
   refreshingMeta = false,
@@ -83,6 +84,7 @@ export function GameDetailView({
   const [liveState, setLiveState] = useState(null);
   const [liveStateLoading, setLiveStateLoading] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(null);
+  const [analysisNotice, setAnalysisNotice] = useState('');
   const [recapData, setRecapData] = useState(null);
   const [daysSincePlayed, setDaysSincePlayed] = useState(null);
   const [recapLoading, setRecapLoading] = useState(false);
@@ -159,6 +161,7 @@ export function GameDetailView({
 
   useEffect(() => {
     setAnalysisProgress(null);
+    setAnalysisNotice('');
     setRecapData(null);
     setDaysSincePlayed(null);
     setRecapError('');
@@ -355,9 +358,23 @@ export function GameDetailView({
     };
   }, [game?.id, lightboxIdx, mapModalOpen, onLaunch, readerLoreEntry]);
 
+  // Auto-focus primary CTA when opening Detail view with gamepad or keyboard
+  useEffect(() => {
+    if (inputMode === 'pointer' || !game?.id) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      const root = detailRootRef.current;
+      if (!root) return;
+      if (root.contains(document.activeElement)) return;
+      const target =
+        root.querySelector('[data-nav-item][data-detail-primary="true"]:not([disabled])') ||
+        root.querySelector('[data-nav-item]:not([disabled])');
+      target?.focus?.({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [game?.id, inputMode]);
+
   if (!game) return null;
 
-  const focusCls = (idx) => (showFocusRing && focusedActionIndex === idx ? 'gp-focus' : '');
   const genres = game.metadata?.genres || [];
   const screenshots = game.metadata?.screenshots || [];
   const trailerUrl = game.metadata?.trailerUrl || '';
@@ -390,11 +407,13 @@ export function GameDetailView({
   return (
     <motion.div
       ref={detailRootRef}
+      data-input-mode={inputMode}
+      data-theme={themePreset}
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 8 }}
       transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-      className="relative h-full overflow-y-auto bg-[#071801]"
+      className="relative h-full overflow-y-auto bg-[var(--theme-bg)]"
     >
       {/* Full-Bleed Live Video / Hero Backdrop */}
       <div className="relative w-full h-[52vh] min-h-[340px] max-h-[480px] overflow-hidden border-b border-[#D8FF3D]/14">
@@ -427,8 +446,8 @@ export function GameDetailView({
           }}
         />
         <div className="cinema-grain absolute inset-0" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#071801] via-[#071801]/48 to-[#071801]/65" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#071801]/94 via-[#071801]/48 to-transparent" />
+        <div className="theme-hero-scrim-v absolute inset-0" />
+        <div className="theme-hero-scrim-h absolute inset-0" />
 
         {/* Floating Top Controls (Clean Icon-Only Back Button) */}
         <div className="absolute top-16 left-7 right-7 flex items-center justify-between z-20">
@@ -437,7 +456,7 @@ export function GameDetailView({
             onClick={onBack}
             aria-label="Kembali"
             title="Kembali (ESC)"
-            className={`w-9 h-9 rounded-[10px] inline-flex items-center justify-center bg-[#071801]/75 backdrop-blur-md border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-white hover:border-[#D8FF3D] hover:text-[#D8FF3D] transition ${focusCls(-1)}`}
+            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center bg-[#071801]/75 backdrop-blur-md border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-white hover:border-[#D8FF3D] hover:text-[#D8FF3D] transition"
           >
             <ChevronLeftIcon className="w-4 h-4" />
           </button>
@@ -529,18 +548,14 @@ export function GameDetailView({
             <div className="flex flex-wrap items-center gap-2.5 mb-5">
               <button
                 data-nav-item="true"
+                data-detail-primary="true"
                 onClick={() => onLaunch(game.id)}
                 disabled={isRunning}
-                style={
-                  isRunning
-                    ? undefined
-                    : { boxShadow: '0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800' }
-                }
                 className={`inline-flex items-center gap-2 px-5 h-9 rounded-[9px] font-extrabold text-[13px] transition ${
                   isRunning
                     ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55 cursor-default'
-                    : 'bg-[#D8FF3D] text-[#071801] hover:bg-[#E4FF75] hover:scale-[1.02]'
-                } ${focusCls(0)}`}
+                    : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
+                }`}
               >
                 <PlayIcon className="w-4 h-4" />
                 {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
@@ -551,7 +566,7 @@ export function GameDetailView({
                   <button
                     data-nav-item="true"
                     onClick={() => onAskAi?.(game)}
-                    className={`inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/28 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/42 transition ${focusCls(2)}`}
+                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/28 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/42 transition"
                   >
                     <SparklesIcon className="w-4 h-4 text-[#D7C2FF]" />
                     AI Companion
@@ -560,7 +575,7 @@ export function GameDetailView({
                   <button
                     data-nav-item="true"
                     onClick={() => onOpenOptimizer?.(game)}
-                    className={`inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition ${focusCls(1)}`}
+                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition"
                   >
                     <CpuIcon className="w-4 h-4 text-[#D8FF3D]" />
                     Smart Optimizer
@@ -584,7 +599,7 @@ export function GameDetailView({
                 onClick={() => onToggleFavorite(game)}
                 className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border transition ${
                   game.favorite ? 'text-[#FFB020] border-[#FFB020]/60' : 'text-[#DCEBD2]/75 border-white/12 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55'
-                } ${focusCls(3)}`}
+                }`}
                 title={game.favorite ? 'Favorit' : 'Favoritkan'}
                 aria-label="Favorit"
               >
@@ -1272,6 +1287,23 @@ export function GameDetailView({
                   <div className="inline-flex items-center gap-2 unr-kicker text-[7.5px] text-[#D8FF3D] flex-wrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
                     <span>LIVE STATE {liveState?.sourceLabel ? `· ${liveState.sourceLabel}` : ''}</span>
+                    {liveState?.ok && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-sans text-[9.5px] font-bold tracking-normal ${
+                          liveState.gameType === 'ai_state_profile'
+                            ? liveState.sourceMode === 'deep_rea'
+                              ? 'bg-[#D8FF3D]/15 border border-[#D8FF3D]/40 text-[#D8FF3D]'
+                              : 'bg-[#884CFA]/20 border border-[#884CFA]/45 text-[#D7C2FF]'
+                            : 'bg-white/10 border border-white/15 text-[#DCEBD2]'
+                        }`}
+                      >
+                        {liveState.gameType === 'ai_state_profile'
+                          ? liveState.sourceMode === 'deep_rea'
+                            ? 'Tool Deep REA'
+                            : 'Profil AI'
+                          : 'Parser Bawaan'}
+                      </span>
+                    )}
                     {(liveState?.ramAttached || liveState?.ramProfileAvailable) && (
                       <span
                         className={`px-1.5 py-0.5 rounded font-sans text-[9.5px] font-bold tracking-normal ${
@@ -1289,7 +1321,8 @@ export function GameDetailView({
                       data-nav-item="true"
                       type="button"
                       disabled={Boolean(analysisProgress) || liveStateLoading}
-                      onClick={async () => {
+                      onClick={async (e) => {
+                        setAnalysisNotice('');
                         setAnalysisProgress({
                           gameId: game.id,
                           stage: 'scanning',
@@ -1297,17 +1330,28 @@ export function GameDetailView({
                           message: `Menghubungi AI (/reverse-engineer-anything) untuk ${game.name}...`,
                         });
                         try {
-                          const res = await window.api.analyzeGameState(game.id, { mode: 'deep_rea' });
+                          const res = await window.api.analyzeGameState(game.id, {
+                            mode: 'deep_rea',
+                            force: Boolean(e?.shiftKey),
+                          });
                           if (res?.ok && res.state) {
                             setLiveState(res.state);
                           } else if (res?.error) {
-                            setLiveState({ ok: false, error: res.error });
+                            if (liveState?.ok) {
+                              setAnalysisNotice(res.error);
+                            } else {
+                              setLiveState({ ok: false, error: res.error });
+                            }
                           }
                         } finally {
                           setAnalysisProgress(null);
                         }
                       }}
-                      title="Gunakan Antigravity ACP + skill /reverse-engineer-anything (REA) untuk menganalisa format file save biner"
+                      title={
+                        liveState?.ok && liveState.gameType === 'ai_state_profile'
+                          ? 'Gunakan tool tersimpan (Shift+Klik untuk bedah ulang format save via Deep REA)'
+                          : 'Bedah format file save biner dengan /reverse-engineer-anything (REA) dan simpan tool pembacanya'
+                      }
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#D8FF3D]/15 hover:bg-[#D8FF3D]/25 border border-[#D8FF3D]/45 text-[10px] font-semibold text-[#D8FF3D] disabled:opacity-50"
                     >
                       <CpuIcon className="w-3 h-3" />
@@ -1317,24 +1361,32 @@ export function GameDetailView({
                       data-nav-item="true"
                       type="button"
                       disabled={Boolean(analysisProgress) || liveStateLoading}
-                      onClick={async () => {
+                      onClick={async (e) => {
+                        setAnalysisNotice('');
                         setAnalysisProgress({
                           gameId: game.id,
                           stage: 'scanning',
                           message: `Menghubungi AI untuk menganalisa state ${game.name}...`,
                         });
                         try {
-                          const res = await window.api.analyzeGameState(game.id, { mode: 'auto' });
+                          const res = await window.api.analyzeGameState(game.id, {
+                            mode: 'fast',
+                            force: Boolean(e?.shiftKey),
+                          });
                           if (res?.ok && res.state) {
                             setLiveState(res.state);
                           } else if (res?.error) {
-                            setLiveState({ ok: false, error: res.error });
+                            if (liveState?.ok) {
+                              setAnalysisNotice(res.error);
+                            } else {
+                              setLiveState({ ok: false, error: res.error });
+                            }
                           }
                         } finally {
                           setAnalysisProgress(null);
                         }
                       }}
-                      title="Minta AI menganalisa ulang lokasi save & cara membaca state game ini"
+                      title="Analisa cepat file save teks/JSON/INI/GVAS dan buat profil pembaca"
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[10px] font-semibold text-[#D7C2FF] disabled:opacity-50"
                     >
                       <SparklesIcon className="w-3 h-3" />
@@ -1345,6 +1397,7 @@ export function GameDetailView({
                       type="button"
                       disabled={liveStateLoading || Boolean(analysisProgress)}
                       onClick={async () => {
+                        setAnalysisNotice('');
                         setLiveStateLoading(true);
                         try {
                           const res = await window.api.readGameLiveState(game.id);
@@ -1381,6 +1434,18 @@ export function GameDetailView({
                 ) : liveState?.ok ? (
                   <div className="space-y-1.5">
                     <div className="unr-terminal text-[17px] leading-snug text-[#D8FF3D]">{liveState.summaryLine}</div>
+                    {analysisNotice && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+                        <span>{analysisNotice}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAnalysisNotice('')}
+                          className="text-[10px] font-semibold text-amber-300 hover:text-white shrink-0"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                    )}
                     {liveState.analysisSummary && (
                       <div className="text-[11px] text-[#DCEBD2]/80">{liveState.analysisSummary}</div>
                     )}

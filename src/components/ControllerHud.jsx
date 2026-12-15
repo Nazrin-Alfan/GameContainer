@@ -59,7 +59,7 @@ export function AnchoredBottomHud({
   const useGamepadGlyphs = inputMode === 'gamepad';
 
   return (
-    <footer className="h-[34px] shrink-0 px-4 bg-[#041000]/94 border-t border-[#D8FF3D]/20 flex items-center justify-between gap-3 z-30 select-none">
+    <footer className="h-[34px] shrink-0 px-4 bg-[var(--theme-deep)]/94 border-t border-[var(--theme-glass-border)] flex items-center justify-between gap-3 z-30 select-none transition-colors">
       {/* Left Status Cluster */}
       <div className="flex items-center gap-3 min-w-0">
         <span className="unr-kicker text-[7px] text-[#D8FF3D] shrink-0">

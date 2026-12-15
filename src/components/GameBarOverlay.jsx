@@ -43,7 +43,7 @@ const TABS = [
 ];
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8FF3D] focus-visible:ring-offset-1 focus-visible:ring-offset-[#071801]';
+  'focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#071801] focus:shadow-[0_0_0_4.5px_#D8FF3D,0_0_18px_rgba(216,255,61,0.48)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#071801]';
 
 function formatDurationClock(totalSec = 0) {
   const s = Math.max(0, Math.floor(totalSec));
@@ -821,7 +821,7 @@ export function GameBarOverlay() {
   // 2-level console navigation:
   // Level 1 ('rail'): LB/RB switch pages only (no D-pad page switching), A enters menu, B closes Game Bar
   // Level 2 ('content'): D-Pad navigates inside active page controls, A activates, B returns to rail
-  useGamepad(
+  const { inputMode } = useGamepad(
     (action) => {
       if (!state.open) return;
       const activeEl = document.activeElement;
@@ -959,6 +959,8 @@ export function GameBarOverlay() {
 
   return (
     <div
+      data-input-mode={inputMode}
+      data-theme={state.settings?.themePreset || 'unrendered'}
       onClick={(e) => {
         if (e.target === e.currentTarget && !previewItem) {
           window.api.gameBarClose();
@@ -976,7 +978,7 @@ export function GameBarOverlay() {
         }}
         className={`relative h-full max-w-[94vw] ${
           activeTab === 'map' ? 'w-[740px]' : activeTab === 'ai' ? 'w-[500px]' : 'w-[442px]'
-        } rounded-xl bg-[#071801]/88 backdrop-blur-2xl border-[1.5px] border-[#D8FF3D]/65 shadow-[-12px_0_48px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)] flex overflow-hidden transition-[width] duration-200 ease-out gamebar-blade`}
+        } rounded-xl bg-[rgba(var(--theme-bg-rgb),0.90)] backdrop-blur-2xl border-[1.5px] border-[var(--theme-accent)]/65 shadow-[-12px_0_48px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)] flex overflow-hidden transition-[width] duration-200 ease-out gamebar-blade`}
       >
         {/* Corner Accent Ticks */}
         <span className="unr-corner unr-corner--tl rounded-tl-[10px]" />

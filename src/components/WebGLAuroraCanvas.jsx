@@ -120,12 +120,25 @@ void main() {
   float stageAura = exp(-length(p - vec2(-0.35 * aspect, -0.18)) * 1.6);
   col += mix(uColorA, uColorB, 0.4) * stageAura * 0.22;
 
-  // Cyber Deck micro scanline + perspective energy pulse (uThemeMode == 1.0)
+  // Obsidian PS5 Cinema sleek sapphire/silver silk grade (uThemeMode < 0.5)
+  float obsidianMask = 1.0 - step(0.5, uThemeMode);
+  if (obsidianMask > 0.5) {
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, vec3(lum) * vec3(0.68, 0.88, 1.24) + vec3(0.015, 0.028, 0.065), 0.72);
+  }
+
+  // Cyber Deck micro scanline + cyan/magenta energy pulse (uThemeMode == 1.0)
   float cyberMask = 1.0 - step(0.5, abs(uThemeMode - 1.0));
   if (cyberMask > 0.5) {
-    float scan = 0.92 + 0.08 * sin(uv.y * uResolution.y * 1.6);
-    float horizon = exp(-abs(uv.y - 0.32) * 8.0) * 0.22;
-    col = col * scan + vec3(0.12, 0.72, 0.98) * horizon;
+    float scan = 0.88 + 0.12 * sin(uv.y * uResolution.y * 1.6);
+    float horizon = exp(-abs(uv.y - 0.34) * 7.5) * 0.30;
+    col = mix(col, vec3(0.06, 0.72, 0.94) * (silk * 0.55) + vec3(0.82, 0.25, 0.95) * (caustic * 0.4), 0.55) * scan + vec3(0.12, 0.82, 0.98) * horizon;
+  }
+
+  // Frosted Emerald luminous bloom (uThemeMode == 2.0)
+  float frostMask = 1.0 - step(0.5, abs(uThemeMode - 2.0));
+  if (frostMask > 0.5) {
+    col += vec3(0.08, 0.38, 0.26) * (0.28 + 0.42 * silk) + vec3(0.18, 0.14, 0.38) * (caustic * 0.35);
   }
 
   // UNRENDERED Ordered-Dither Phosphor Mode (uThemeMode >= 2.5)
@@ -188,6 +201,7 @@ export function WebGLAuroraCanvas({
 }) {
   const canvasRef = useRef(null);
   const [fallbackMode, setFallbackMode] = useState(false);
+  const [shaderReady, setShaderReady] = useState(false);
 
   const targetColorsRef = useRef({
     a: parseRgbTriplet(primaryRgb, [216, 255, 61]),
@@ -219,6 +233,12 @@ export function WebGLAuroraCanvas({
 
   useEffect(() => {
     if (paused) return undefined;
+    const t = setTimeout(() => setShaderReady(true), 450);
+    return () => clearTimeout(t);
+  }, [paused]);
+
+  useEffect(() => {
+    if (paused || !shaderReady) return undefined;
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
 
@@ -336,9 +356,9 @@ export function WebGLAuroraCanvas({
       gl.deleteShader(fs);
       gl.deleteProgram(program);
     };
-  }, [paused]);
+  }, [paused, shaderReady]);
 
-  if (fallbackMode) {
+  if (fallbackMode || !shaderReady) {
     return (
       <div
         aria-hidden="true"

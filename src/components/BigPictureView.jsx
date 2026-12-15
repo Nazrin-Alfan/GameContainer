@@ -41,6 +41,7 @@ export function BigPictureView({
   isSuspended = false,
   themePreset = 'obsidian-ps5',
   gamepadConnected = false,
+  inputMode = 'pointer',
   glyphFamily,
   ambientPalette,
   autoPlayTrailers = true,
@@ -220,11 +221,13 @@ export function BigPictureView({
     <motion.div
       ref={bpRootRef}
       data-mode="big-picture"
+      data-input-mode={inputMode}
+      data-theme={themePreset}
       initial={{ opacity: 0, scale: 1.02 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.25 }}
-      className="fixed inset-0 z-40 flex flex-col justify-between bg-[#071801] unr-dot-matrix text-[#DCEBD2] overflow-hidden p-2.5"
+      className="fixed inset-0 z-40 flex flex-col justify-between bg-[var(--theme-bg)] unr-dot-matrix text-[#DCEBD2] overflow-hidden p-2.5"
     >
       <div className="unr-frame relative flex-1 min-h-0 flex flex-col justify-between overflow-hidden" style={{ padding: '1.5rem 2rem' }}>
         <span className="unr-corner unr-corner--tl" />
@@ -258,8 +261,8 @@ export function BigPictureView({
         <div className="unr-bayer-dither absolute inset-0" />
         {themePreset === 'cyber-deck' && <div className="cyber-grid-overlay absolute inset-0" />}
         <div className="cinema-grain absolute inset-0" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#071801] via-[#071801]/38 to-[#071801]/58" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#071801]/95 via-[#071801]/52 to-transparent" />
+        <div className="theme-hero-scrim-v absolute inset-0" />
+        <div className="theme-hero-scrim-h absolute inset-0" />
       </div>
 
       {/* Top Floating Translucent Console Dock Bar */}
@@ -334,6 +337,20 @@ export function BigPictureView({
                 {trailerPaused ? <PlayIcon className="w-4 h-4" /> : <PauseIcon className="w-4 h-4" />}
               </button>
             </div>
+          )}
+
+          {(inputMode !== 'pointer' || bpZone !== 'carousel') && (
+            <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--theme-surface)]/85 border border-[var(--theme-accent)]/50 unr-kicker text-[6.5px] text-[var(--theme-accent)] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--theme-accent)] animate-pulse" />
+              KONTROL:{' '}
+              {bpZone === 'carousel'
+                ? 'CAROUSEL'
+                : bpZone === 'az'
+                  ? 'LONCAT A–Z'
+                  : bpZone === 'hero'
+                    ? 'AKSI HERO'
+                    : 'MENU ATAS'}
+            </span>
           )}
 
           <TelemetryPill suspended={globalPaused} gamepadConnected={gamepadConnected} />
@@ -467,15 +484,10 @@ export function BigPictureView({
                   data-bp-zone="hero"
                   onClick={() => onLaunch(activeGame.id)}
                   disabled={isRunning}
-                  style={
-                    isRunning
-                      ? undefined
-                      : { boxShadow: '0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800' }
-                  }
                   className={`inline-flex items-center gap-2.5 px-6 h-12 rounded-[11px] text-base font-extrabold transition ${
                     isRunning
                       ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
-                      : 'bg-[#D8FF3D] text-[#071801] hover:bg-[#E4FF75] hover:scale-[1.02]'
+                      : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
                   }`}
                 >
                   <PlayIcon className="w-5 h-5" />
@@ -558,11 +570,13 @@ export function BigPictureView({
                 const delta = idx - safeIndex;
                 const dist = Math.abs(delta);
                 const focused = delta === 0;
+                const cardFocused = focused && bpZone === 'carousel';
+                const cardDimmedFocus = focused && bpZone !== 'carousel';
                 const running = Boolean(runningMap[game.id]);
                 const rotateY = Math.max(-14, Math.min(14, delta * -5));
-                const scale = focused ? 1.09 : Math.max(0.84, 1 - dist * 0.045);
-                const translateY = focused ? -6 : Math.min(8, dist * 2);
-                const opacity = focused ? 1 : Math.max(0.55, 1 - dist * 0.14);
+                const scale = cardFocused ? 1.09 : cardDimmedFocus ? 1.02 : Math.max(0.84, 1 - dist * 0.045);
+                const translateY = cardFocused ? -6 : cardDimmedFocus ? -2 : Math.min(8, dist * 2);
+                const opacity = focused ? (bpZone === 'carousel' ? 1 : 0.85) : Math.max(0.55, 1 - dist * 0.14);
 
                 return (
                   <button
@@ -571,18 +585,27 @@ export function BigPictureView({
                       cardRefs.current[idx] = el;
                     }}
                     onClick={() => {
-                      if (focused) onLaunch(game.id);
-                      else onFocusIndex(idx);
+                      if (cardFocused) onLaunch(game.id);
+                      else {
+                        setBpZone('carousel');
+                        onFocusIndex(idx);
+                      }
                     }}
                     style={{
                       transform: `perspective(1000px) rotateY(${rotateY}deg) translateY(${translateY}px) scale(${scale})`,
                       opacity,
-                      boxShadow: focused
-                        ? '4px 4px 0 #D8FF3D, 0 14px 32px rgba(216, 255, 61, 0.24)'
-                        : '0 10px 24px rgba(0, 0, 0, 0.72)',
+                      boxShadow: cardFocused
+                        ? '0 0 0 2px #FFFFFF, 4px 4px 0 var(--theme-accent), 0 14px 32px rgba(var(--theme-accent-rgb), 0.30)'
+                        : cardDimmedFocus
+                          ? '0 10px 24px rgba(0, 0, 0, 0.78)'
+                          : '0 10px 24px rgba(0, 0, 0, 0.72)',
                     }}
                     className={`relative shrink-0 w-36 aspect-[2/3] rounded-[14px] overflow-hidden bg-[#0D2405] transition-all duration-300 ease-out ${
-                      focused ? 'z-20 border-2 border-[#D8FF3D]' : 'border border-white/10 hover:opacity-100'
+                      cardFocused
+                        ? 'z-20 border-2 border-[#D8FF3D]'
+                        : cardDimmedFocus
+                          ? 'z-10 border border-white/30'
+                          : 'border border-white/10 hover:opacity-100'
                     }`}
                   >
                     <GameCover game={game} variant="cover" />

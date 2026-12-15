@@ -92,6 +92,7 @@ export default function App() {
     uiSounds: true,
     autoPlayTrailers: true,
     launchOnStartup: true,
+    autoCheckUpdates: true,
     runInBackground: true,
     controllerHomeWake: true,
     openBigPictureOnHome: true,
@@ -105,6 +106,7 @@ export default function App() {
       clock: false,
       media: false,
       notes: false,
+      minimap: false,
     },
     gameBarHudOpacity: 85,
     gameBarHudClickThrough: true,
@@ -163,6 +165,8 @@ export default function App() {
   const [importProgress, setImportProgress] = useState(null);
   const [scanOverlayMinimized, setScanOverlayMinimized] = useState(false);
   const [toast, setToast] = useState(null);
+  const [updaterState, setUpdaterState] = useState(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState('');
 
   // Trailer, Attract Mode, Workbench & GPU Scroll Parallax
   const [trailerMuted, setTrailerMuted] = useState(true);
@@ -220,6 +224,10 @@ export default function App() {
   const themePreset = settings.themePreset || 'unrendered';
   const ambientSoundEnabled = settings.ambientSoundscape !== false;
   const hapticsEnabled = settings.gamepadHaptics !== false;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themePreset;
+  }, [themePreset]);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -385,6 +393,13 @@ export default function App() {
       }
     });
 
+    window.api.updaterGetState?.().then((st) => {
+      if (mounted && st) setUpdaterState(st);
+    }).catch(() => {});
+    const unsubUpdater = window.api.onUpdaterStateChanged?.((next) => {
+      if (next) setUpdaterState(next);
+    });
+
     return () => {
       mounted = false;
       unsubWin?.();
@@ -397,6 +412,7 @@ export default function App() {
       unsubCrash?.();
       unsubSettingsTab?.();
       unsubOpenMap?.();
+      unsubUpdater?.();
     };
   }, [showToast]);
 
@@ -1269,33 +1285,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, [inputMode, focusedGame?.id]);
 
-  // Track wide desktop (>=1280px) & horizontal docked workbench resize drag
-  useEffect(() => {
-    const onResize = () => setIsWideDesktop(window.innerWidth >= 1280);
-    const onMouseMove = (e) => {
-      if (!resizingWorkbenchRef.current) return;
-      const nextWidth = Math.max(360, Math.min(580, window.innerWidth - e.clientX));
-      setWorkbenchWidth(nextWidth);
-    };
-    const onMouseUp = () => {
-      resizingWorkbenchRef.current = false;
-    };
-    const onWindowClick = () => {
-      setFilterPopoverOpen(false);
-      setMoreStoreOpen(false);
-    };
-    window.addEventListener('resize', onResize);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('click', onWindowClick);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('click', onWindowClick);
-    };
-  }, []);
-
   // Global desktop shortcuts: Ctrl+\ toggles Docked AI Workbench; P launches focused game
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1498,6 +1487,7 @@ export default function App() {
       <div
         data-mode={bigPictureMode ? 'big-picture' : 'desktop'}
         data-theme={themePreset}
+        data-input-mode={inputMode}
         data-suspended={isSuspended ? 'true' : 'false'}
         style={{
           '--amb-r': ambR || 216,
@@ -1507,7 +1497,7 @@ export default function App() {
           '--amb2-g': amb2G || 76,
           '--amb2-b': amb2B || 250,
         }}
-        className="relative h-screen w-screen flex flex-col bg-[#071801] unr-dot-matrix text-[#DCEBD2] overflow-hidden p-2.5"
+        className="relative h-screen w-screen flex flex-col bg-[var(--theme-bg)] unr-dot-matrix text-[#DCEBD2] overflow-hidden p-2.5"
       >
         <div className="unr-frame relative flex-1 min-h-0 flex flex-col overflow-hidden">
           <span className="unr-corner unr-corner--tl" />
@@ -1518,10 +1508,10 @@ export default function App() {
         {/* Floating Translucent UNRENDERED Header */}
         {!bigPictureMode && (
           <header
-            className={`titlebar-drag absolute top-0 left-0 right-0 z-30 h-[52px] flex items-center justify-between px-4 transition-colors duration-300 ${
+            className={`titlebar-drag absolute top-0 left-0 right-0 z-30 h-[52px] flex items-center justify-between px-4 transition-colors duration-300 backdrop-blur-xl border-b ${
               headerSolid
-                ? 'bg-[#071801]/92 backdrop-blur-xl border-b border-[#D8FF3D]/20'
-                : 'bg-[#071801]/68 backdrop-blur-xl border-b border-[#D8FF3D]/14'
+                ? 'bg-[rgba(var(--theme-bg-rgb),0.92)] border-[var(--theme-glass-border)]'
+                : 'bg-[rgba(var(--theme-bg-rgb),0.68)] border-[var(--theme-glass-border)]'
             }`}
           >
             {/* Left: Brand Lockup + Segmented Glass Nav */}
@@ -2053,8 +2043,8 @@ export default function App() {
                             )}
 
                             <div className="cinema-grain absolute inset-0" />
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#071801] via-[#071801]/40 to-[#071801]/52" />
-                            <div className="absolute inset-0 bg-gradient-to-r from-[#071801]/96 via-[#071801]/56 to-transparent" />
+                            <div className="theme-hero-scrim-v absolute inset-0" />
+                            <div className="theme-hero-scrim-h absolute inset-0" />
                           </motion.div>
                           <div
                             ref={stageSentinelRef}
@@ -2810,6 +2800,7 @@ export default function App() {
               isSuspended={isSuspended}
               themePreset={themePreset}
               gamepadConnected={gamepadConnected}
+              inputMode={inputMode}
               glyphFamily={glyphFamily}
               ambientPalette={ambientPalette}
               autoPlayTrailers={autoPlayTrailers}
@@ -3182,6 +3173,131 @@ export default function App() {
             }
           />
         )}
+
+        {/* App Update Confirmation Card (GitHub Releases) */}
+        <AnimatePresence>
+          {!bigPictureMode &&
+            updaterState &&
+            (updaterState.status === 'downloading' ||
+              updaterState.status === 'downloaded' ||
+              (updaterState.status === 'available' &&
+                dismissedUpdateVersion !== updaterState.latestVersion)) && (
+              <motion.div
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.97 }}
+                transition={{ duration: 0.18 }}
+                className="fixed bottom-12 right-6 z-50 w-80 rounded-2xl bg-[#071801]/95 backdrop-blur-xl border border-[#D8FF3D]/55 p-4 shadow-2xl"
+              >
+                {updaterState.status === 'available' && (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#D8FF3D]">
+                          Update Tersedia
+                        </div>
+                        <div className="text-sm font-bold text-white mt-0.5">
+                          UNRENDERED v{updaterState.latestVersion}
+                        </div>
+                        <div className="text-[11px] text-[#DCEBD2]/70">
+                          Versi terinstal: v{updaterState.currentVersion}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDismissedUpdateVersion(updaterState.latestVersion || '')}
+                        className="p-1 rounded-lg text-[#DCEBD2]/60 hover:text-white hover:bg-white/10"
+                        aria-label="Tutup notifikasi update"
+                      >
+                        <CloseIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {updaterState.releaseNotes && (
+                      <p className="mt-2 text-[11px] text-[#DCEBD2]/80 whitespace-pre-line line-clamp-3">
+                        {updaterState.releaseNotes}
+                      </p>
+                    )}
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await window.api.updaterDownload?.();
+                          if (res && res.ok === false && res.error) {
+                            showToast(res.error, 'error');
+                          }
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition"
+                      >
+                        <DownloadIcon className="w-3.5 h-3.5" />
+                        Unduh Update
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDismissedUpdateVersion(updaterState.latestVersion || '')}
+                        className="px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-[#DCEBD2]"
+                      >
+                        Nanti
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {updaterState.status === 'downloading' && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-white">
+                        Mengunduh v{updaterState.latestVersion}...
+                      </div>
+                      <div className="text-xs font-bold text-[#D8FF3D]">
+                        {updaterState.progressPercent || 0}%
+                      </div>
+                    </div>
+                    <div className="mt-2 h-2 w-full rounded-full bg-[#12340A] overflow-hidden">
+                      <div
+                        className="h-full bg-[#D8FF3D] transition-all duration-200"
+                        style={{ width: `${updaterState.progressPercent || 0}%` }}
+                      />
+                    </div>
+                    {updaterState.bytesPerSecond > 0 && (
+                      <div className="mt-1.5 text-[11px] text-[#DCEBD2]/70">
+                        {(updaterState.bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {updaterState.status === 'downloaded' && (
+                  <>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#D8FF3D]">
+                      Siap Dipasang
+                    </div>
+                    <div className="text-sm font-bold text-white mt-0.5">
+                      Update v{updaterState.latestVersion} Selesai Diunduh
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#DCEBD2]/75">
+                      Launcher akan restart otomatis untuk memasang pembaruan. Data game dan tool tersimpan tetap aman.
+                    </p>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => window.api.updaterInstall?.()}
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition"
+                      >
+                        Restart &amp; Pasang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUpdaterState((prev) => (prev ? { ...prev, status: 'idle' } : prev))}
+                        className="px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-[#DCEBD2]"
+                      >
+                        Nanti
+                      </button>
+                    </div>
+                  </>
+                )}
+              </motion.div>
+            )}
+        </AnimatePresence>
 
         {/* Toast Notification */}
         <AnimatePresence>

@@ -18,21 +18,21 @@ const THEME_PRESETS = [
   },
   {
     id: 'obsidian-ps5',
-    name: 'UNRENDERED Obsidian',
-    desc: 'Varian emerald gelap & refleksi konsol',
-    swatch: 'from-[#071801] via-[#12340A] to-[#D8FF3D]/45',
+    name: 'Obsidian Cinema',
+    desc: 'Biru obsidian gelap & sutra perak konsol',
+    swatch: 'from-[#050814] via-[#4F7BFF]/55 to-[#E2ECFF]/40',
   },
   {
     id: 'cyber-deck',
     name: 'Neon Cyber Deck',
-    desc: 'Micro-grid perspektif & aksen cyan',
-    swatch: 'from-[#050D08] via-[#2FA8FF]/55 to-[#884CFA]/45',
+    desc: 'Grid perspektif cyan #00F0FF & magenta #FF2E93',
+    swatch: 'from-[#040E16] via-[#00F0FF]/65 to-[#FF2E93]/55',
   },
   {
     id: 'frosted-glass',
     name: 'Frosted Emerald',
-    desc: 'Kaca buram transparan lembut bernuansa emerald',
-    swatch: 'from-[#091B04] via-[#D8FF3D]/35 to-[#2FA8FF]/35',
+    desc: 'Kaca buram mint #4DFF9E & violet bercahaya',
+    swatch: 'from-[#0B1E17] via-[#4DFF9E]/55 to-[#9B6DFF]/45',
   },
 ];
 
