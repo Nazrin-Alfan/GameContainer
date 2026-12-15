@@ -22,6 +22,12 @@ const {
 // Preserve existing library/settings across dev and packaged builds
 app.setPath('userData', path.join(app.getPath('appData'), 'game-container'));
 
+const APP_USER_MODEL_ID = 'com.unrendered.launcher';
+app.setName('UNRENDERED LAUNCHER');
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+}
+
 // shortcut: append-only crash.log without rotation; add rotation if it grows past a few MB
 function logCrash(tag, err) {
   try {
@@ -1086,6 +1092,22 @@ function createMainWindow(startHidden = START_HIDDEN) {
     },
   });
   attachWebviewSecurityGuard(mainWindow);
+
+  if (process.platform === 'win32' && typeof mainWindow.setAppDetails === 'function') {
+    const iconSource = app.isPackaged
+      ? process.execPath
+      : path.join(__dirname, '..', 'assets', 'icon.ico');
+    const details = {
+      appId: APP_USER_MODEL_ID,
+      appIconPath: iconSource,
+      appIconIndex: 0,
+      relaunchDisplayName: 'UNRENDERED LAUNCHER',
+    };
+    if (app.isPackaged) {
+      details.relaunchCommand = `"${process.execPath}"`;
+    }
+    mainWindow.setAppDetails(details);
+  }
 
   mainWindow.once('ready-to-show', () => {
     if (!startHidden && mainWindow && !mainWindow.isDestroyed()) {
