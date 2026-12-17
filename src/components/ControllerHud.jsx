@@ -54,6 +54,7 @@ export function AnchoredBottomHud({
   gamepadHints = [],
   onOpenDownloads,
   onRestoreScan,
+  onOpenShortcuts,
 }) {
   const map = GLYPHS[glyphFamily] || GLYPHS.xbox;
   const useGamepadGlyphs = inputMode === 'gamepad';
@@ -135,6 +136,17 @@ export function AnchoredBottomHud({
                 <span>{h.label}</span>
               </div>
             ))}
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] bg-[#0D2405]/80 hover:bg-[#12340A] border border-white/12 hover:border-[#D8FF3D]/55 text-[11px] font-semibold text-[#DCEBD2]/85 hover:text-[#D8FF3D] transition"
+            title="Lihat Panduan Pintasan Keyboard & Controller (?)"
+          >
+            <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">?</span>
+            <span>Pintasan</span>
+          </button>
+        )}
       </div>
     </footer>
   );

@@ -38,7 +38,8 @@ import {
 const DETAIL_TABS = [
   { id: 'overview', kicker: '01 //', label: 'Ikhtisar & Media' },
   { id: 'journal', kicker: '02 //', label: 'Jurnal & Lore Codex' },
-  { id: 'system', kicker: '03 //', label: 'Bedah Sistem & REA' },
+  { id: 'system', kicker: '03 //', label: 'Optimasi & Sistem' },
+  { id: 'mods', kicker: '04 //', label: 'Mods & Port' },
 ];
 
 export function GameDetailView({
@@ -100,6 +101,18 @@ export function GameDetailView({
   const [mobileStatus, setMobileStatus] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [enablingMobile, setEnablingMobile] = useState(false);
+  const [portManifest, setPortManifest] = useState(null);
+  const [portVersions, setPortVersions] = useState([]);
+  const [installedMods, setInstalledMods] = useState([]);
+  const [modConflicts, setModConflicts] = useState([]);
+  const [remoteProvider, setRemoteProvider] = useState('gamebanana');
+  const [remoteQuery, setRemoteQuery] = useState('');
+  const [remoteMods, setRemoteMods] = useState([]);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [modsFeedback, setModsFeedback] = useState('');
+  const [runtimeStatus, setRuntimeStatus] = useState(null);
+  const [installingRuntimes, setInstallingRuntimes] = useState(false);
+  const [saveBackups, setSaveBackups] = useState([]);
   const detailRootRef = useRef(null);
 
   const isOnlineGame = game ? isLikelyOnlineGame(game) : false;
@@ -117,6 +130,27 @@ export function GameDetailView({
     setMoreMenuOpen(false);
     setMapModalOpen(false);
   }, [game?.id]);
+
+  const refreshModsAndPortData = useCallback(async () => {
+    if (!game?.installDir) return;
+    const [mf, vers, mods, rts, bks] = await Promise.all([
+      window.api.getDecompPortManifest?.(game.installDir),
+      window.api.listDecompVersions?.(game.installDir),
+      window.api.listGameMods?.({ installDir: game.installDir }),
+      window.api.checkGameRuntimes?.(game.installDir),
+      window.api.listSaveBackups?.(game.installDir),
+    ]);
+    setPortManifest(mf || null);
+    setPortVersions(Array.isArray(vers) ? vers : []);
+    setInstalledMods(Array.isArray(mods) ? mods : []);
+    setRuntimeStatus(rts || null);
+    setSaveBackups(Array.isArray(bks) ? bks : []);
+  }, [game?.installDir]);
+
+  useEffect(() => {
+    if (activeTab !== 'mods' || !game?.installDir) return;
+    refreshModsAndPortData();
+  }, [activeTab, game?.installDir, refreshModsAndPortData]);
 
   useEffect(() => {
     if (!game?.id) {
@@ -778,6 +812,25 @@ export function GameDetailView({
                     <div className="text-xs font-semibold text-white mt-1">{activeCrashReport.summary}</div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {activeCrashReport.missingRuntimes?.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={installingRuntimes}
+                        onClick={async () => {
+                          setInstallingRuntimes(true);
+                          await window.api.installWindowsRuntimes?.(
+                            activeCrashReport.missingRuntimes.map((r) => r.id)
+                          );
+                          setInstallingRuntimes(false);
+                          refreshModsAndPortData();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-400 hover:bg-rose-300 text-[11px] font-extrabold text-[#071801] transition disabled:opacity-50"
+                      >
+                        {installingRuntimes
+                          ? 'Memasang Runtime...'
+                          : `Pasang ${activeCrashReport.missingRuntimes.length} Runtime Kurang`}
+                      </button>
+                    )}
                     <button
                       data-nav-item="true"
                       type="button"
@@ -1516,6 +1569,360 @@ export function GameDetailView({
             )}
           </div>
         )}
+
+        {/* TAB 04: MODS, VERSI PORT, RUNTIME & BACKUP SAVE */}
+        {activeTab === 'mods' && (
+          <div className="space-y-4">
+            {modsFeedback && (
+              <div className="px-3.5 py-2 rounded-lg bg-[#12340A] border border-[#D8FF3D]/35 text-xs text-[#D8FF3D]">
+                {modsFeedback}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              {/* Installed Mods */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <span className="unr-tech text-[12px] text-white">MOD LOKAL TERPASANG ({installedMods.length})</span>
+                    <div className="text-[11px] text-[#DCEBD2]/60">
+                      Folder: <code>{portManifest?.modFolder || 'mods'}</code>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.api.addLocalGameMod?.({ installDir: game.installDir });
+                        if (res?.ok) {
+                          setInstalledMods(res.mods || []);
+                          setModsFeedback('Mod lokal ditambahkan.');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-[11px] font-extrabold"
+                    >
+                      + Tambah Mod Lokal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.api.checkModConflicts?.({ installDir: game.installDir });
+                        setModConflicts(res?.conflicts || []);
+                        setModsFeedback(
+                          res?.conflicts?.length
+                            ? `Ditemukan ${res.conflicts.length} file mod yang bentrok.`
+                            : 'Tidak ada konflik file antar mod.'
+                        );
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#12340A] border border-white/15 text-[11px] font-semibold text-white"
+                    >
+                      Cek Bentrok
+                    </button>
+                  </div>
+                </div>
+
+                {modConflicts.length > 0 && (
+                  <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-400/40 text-[11px] text-amber-200 space-y-1 max-h-28 overflow-y-auto">
+                    {modConflicts.map((c) => (
+                      <div key={c.path}>
+                        <code>{c.path}</code> → {c.mods.join(', ')}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {installedMods.length === 0 ? (
+                  <div className="text-xs text-[#DCEBD2]/60 py-4">
+                    Belum ada mod di folder mod game ini.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {installedMods.map((mod, idx) => (
+                      <div
+                        key={`${mod.enabled ? 'on' : 'off'}-${mod.fileName}`}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#041000]/70 border border-white/8"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">{mod.baseName}</div>
+                          <div className="text-[10px] font-mono text-[#DCEBD2]/55">{mod.fileName}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {mod.enabled && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={async () => {
+                                  const enabledNames = installedMods.filter((m) => m.enabled).map((m) => m.baseName);
+                                  if (idx <= 0 || idx >= enabledNames.length) return;
+                                  const nextOrder = [...enabledNames];
+                                  [nextOrder[idx - 1], nextOrder[idx]] = [nextOrder[idx], nextOrder[idx - 1]];
+                                  const res = await window.api.reorderGameMods?.({
+                                    installDir: game.installDir,
+                                    orderedBaseNames: nextOrder,
+                                  });
+                                  if (res?.mods) setInstalledMods(res.mods);
+                                }}
+                                className="px-1.5 py-1 rounded bg-white/8 text-[10px] text-white disabled:opacity-30"
+                                title="Naikkan prioritas"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const enabledNames = installedMods.filter((m) => m.enabled).map((m) => m.baseName);
+                                  if (idx >= enabledNames.length - 1) return;
+                                  const nextOrder = [...enabledNames];
+                                  [nextOrder[idx], nextOrder[idx + 1]] = [nextOrder[idx + 1], nextOrder[idx]];
+                                  const res = await window.api.reorderGameMods?.({
+                                    installDir: game.installDir,
+                                    orderedBaseNames: nextOrder,
+                                  });
+                                  if (res?.mods) setInstalledMods(res.mods);
+                                }}
+                                className="px-1.5 py-1 rounded bg-white/8 text-[10px] text-white"
+                                title="Turunkan prioritas"
+                              >
+                                ↓
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await window.api.toggleGameMod?.({
+                                installDir: game.installDir,
+                                modName: mod.fileName,
+                                enabled: !mod.enabled,
+                              });
+                              if (res?.mods) setInstalledMods(res.mods);
+                            }}
+                            className={`px-2.5 py-1 rounded text-[10px] font-bold ${
+                              mod.enabled
+                                ? 'bg-[#D8FF3D] text-[#071801]'
+                                : 'bg-white/10 text-[#DCEBD2]/70'
+                            }`}
+                          >
+                            {mod.enabled ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Remote Mod Browser: GameBanana & Thunderstore */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="unr-tech text-[12px] text-white">JELAJAH MOD &amp; HD TEXTURE</span>
+                  <div className="flex rounded-lg bg-[#041000] p-0.5 border border-white/10">
+                    {[
+                      { id: 'gamebanana', label: 'GameBanana' },
+                      { id: 'thunderstore', label: 'Thunderstore' },
+                    ].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setRemoteProvider(p.id)}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                          remoteProvider === p.id ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setRemoteLoading(true);
+                    const res = await window.api.browseRemoteMods?.({
+                      provider: remoteProvider,
+                      repoKey: portManifest?.repoKey || game.externalId || '',
+                      title: game.name,
+                      query: remoteQuery.trim(),
+                    });
+                    setRemoteLoading(false);
+                    setRemoteMods(res?.mods || []);
+                    if (res?.error) setModsFeedback(res.error);
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={remoteQuery}
+                    onChange={(e) => setRemoteQuery(e.target.value)}
+                    placeholder={`Cari mod / texture untuk ${game.name}...`}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#041000] border border-white/12 text-xs text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={remoteLoading}
+                    className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-xs font-extrabold"
+                  >
+                    {remoteLoading ? 'Mencari...' : 'Cari'}
+                  </button>
+                </form>
+
+                <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                  {remoteMods.map((rm) => (
+                    <div
+                      key={rm.id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#041000]/70 border border-white/8"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{rm.name}</div>
+                        <div className="text-[10px] text-[#DCEBD2]/60 truncate">
+                          {rm.author || rm.source} {rm.version ? `• v${rm.version}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!rm.downloadUrl}
+                        onClick={async () => {
+                          setModsFeedback(`Mengunduh ${rm.name}...`);
+                          const res = await window.api.installRemoteMod?.({
+                            installDir: game.installDir,
+                            downloadUrl: rm.downloadUrl,
+                            fileName: rm.fileName,
+                            expectedMd5: rm.expectedMd5 || '',
+                          });
+                          if (res?.ok) {
+                            setInstalledMods(res.mods || []);
+                            setModsFeedback(`${rm.name} berhasil dipasang!`);
+                          } else {
+                            setModsFeedback(res?.error || 'Gagal memasang mod.');
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-[#D8FF3D] text-[#071801] text-[11px] font-extrabold shrink-0 disabled:opacity-40"
+                      >
+                        Pasang
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Port Versions, Windows Runtimes & Save Backups */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+              {/* Port Version & Rollback */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-2.5">
+                <div className="unr-tech text-[12px] text-white">VERSI PORT &amp; ROLLBACK</div>
+                <div className="text-xs text-[#DCEBD2]/80">
+                  Versi terpasang:{' '}
+                  <span className="font-mono text-[#D8FF3D]">{portManifest?.installedTag || 'Manual / Non-Port'}</span>
+                </div>
+                {portVersions.length === 0 ? (
+                  <div className="text-[11px] text-[#DCEBD2]/55">Belum ada cadangan versi lama.</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {portVersions.map((v) => (
+                      <div key={v.dirName} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-white">{v.tag}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await window.api.rollbackDecompVersion?.({
+                              installDir: game.installDir,
+                              tag: v.tag,
+                            });
+                            if (res?.ok) {
+                              setModsFeedback(`Berhasil rollback ke versi ${v.tag}.`);
+                              refreshModsAndPortData();
+                            }
+                          }}
+                          className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white"
+                        >
+                          Rollback
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Windows Runtimes */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-2.5">
+                <div className="unr-tech text-[12px] text-white">KOMPONEN WINDOWS</div>
+                {!runtimeStatus ? (
+                  <div className="text-[11px] text-[#DCEBD2]/55">Memeriksa runtime...</div>
+                ) : runtimeStatus.missing?.length === 0 ? (
+                  <div className="text-xs text-emerald-300">Semua komponen runtime yang dibutuhkan sudah terpasang.</div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="text-xs text-amber-300">
+                      Kurang: {runtimeStatus.missing.map((m) => m.label).join(', ')}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={installingRuntimes}
+                      onClick={async () => {
+                        setInstallingRuntimes(true);
+                        await window.api.installWindowsRuntimes?.(runtimeStatus.missing.map((m) => m.id));
+                        setInstallingRuntimes(false);
+                        refreshModsAndPortData();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-xs font-extrabold disabled:opacity-50"
+                    >
+                      {installingRuntimes ? 'Memasang...' : 'Pasang Runtime Otomatis'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Port Save Backups */}
+              <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="unr-tech text-[12px] text-white">BACKUP SAVE PORT</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await window.api.createSaveBackup?.({ installDir: game.installDir });
+                      if (res?.ok) {
+                        setModsFeedback(`Backup save dibuat: ${res.fileName}`);
+                        refreshModsAndPortData();
+                      } else {
+                        setModsFeedback(res?.error || 'Folder save belum terdeteksi.');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#12340A] border border-white/15 text-[10px] font-semibold text-white"
+                  >
+                    + Backup Sekarang
+                  </button>
+                </div>
+                {saveBackups.length === 0 ? (
+                  <div className="text-[11px] text-[#DCEBD2]/55">Belum ada cadangan save.</div>
+                ) : (
+                  <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                    {saveBackups.map((bk) => (
+                      <div key={bk.fileName} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono text-[#DCEBD2] truncate">{bk.fileName}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await window.api.restoreSaveBackup?.({
+                              installDir: game.installDir,
+                              fileName: bk.fileName,
+                            });
+                            if (res?.ok) setModsFeedback(`Save dipulihkan dari ${bk.fileName}.`);
+                          }}
+                          className="px-2 py-0.5 rounded bg-white/10 text-[10px] text-white shrink-0"
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Animated Screenshot Lightbox */}
@@ -1600,12 +2007,14 @@ export function GameDetailView({
               gameId={game.id}
               gameName={game.name}
               onClose={() => setMapModalOpen(false)}
-              onAskAiFindMap={(name, intent) => {
+              onAskAiFindMap={(name, intent, targetUrl) => {
                 setMapModalOpen(false);
                 onAskAiPrompt?.(
-                  intent === 'native'
-                    ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
-                    : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
+                  intent === 'import_web' && targetUrl
+                    ? `Inspeksi peta web "${targetUrl}" untuk game "${name}" menggunakan tool inspect_web_map (dan inspeksi endpoint JSON/GeoJSON open-source yang ditemukan). Lalu susun blok gc-action import_native_map_recipe agar launcher mengimpornya menjadi Peta Native offline. Jika situs terproteksi Cloudflare/komersial, sarankan tetap memakai mode Peta Web (set_game_map).`
+                    : intent === 'native'
+                      ? `Carikan peta web open-source untuk game "${name}" lalu inspeksi endpoint JSON/tile-nya dengan tool inspect_web_map dan susun gc-action import_native_map_recipe; atau jika tidak ada peta web open-source, scan folder instalasi/save game "${name}" menggunakan scan_game_files / read_file untuk merakit gc-action save_native_map_pack.`
+                      : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                 );
               }}
             />

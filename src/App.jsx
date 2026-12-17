@@ -167,6 +167,10 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [updaterState, setUpdaterState] = useState(null);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState('');
+  const [activeDecompJob, setActiveDecompJob] = useState(null);
+  const [decompSetupModal, setDecompSetupModal] = useState(null);
+  const [decompModalHidden, setDecompModalHidden] = useState(false);
+  const [decompClockTick, setDecompClockTick] = useState(0);
 
   // Trailer, Attract Mode, Workbench & GPU Scroll Parallax
   const [trailerMuted, setTrailerMuted] = useState(true);
@@ -177,6 +181,7 @@ export default function App() {
   const [stageInView, setStageInView] = useState(true);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [attractModeOpen, setAttractModeOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiInitialCapture, setAiInitialCapture] = useState(null);
   const [aiInitialPrompt, setAiInitialPrompt] = useState('');
@@ -215,6 +220,23 @@ export default function App() {
   const skipLaunchRef = useRef(null);
   const resizingWorkbenchRef = useRef(false);
   const triedTrailersRef = useRef(new Set());
+  const activePageRef = useRef(activePage);
+  const decompModalHiddenRef = useRef(decompModalHidden);
+  const lastNotifiedDecompJobRef = useRef('');
+
+  useEffect(() => {
+    activePageRef.current = activePage;
+  }, [activePage]);
+
+  useEffect(() => {
+    decompModalHiddenRef.current = decompModalHidden;
+  }, [decompModalHidden]);
+
+  useEffect(() => {
+    if (activeDecompJob?.status !== 'running') return undefined;
+    const t = setInterval(() => setDecompClockTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [activeDecompJob?.status]);
 
   const { scrollY: motionScrollY } = useScroll({ container: libraryScrollRef });
   const heroParallaxY = useTransform(motionScrollY, [0, 520], [0, 140]);
@@ -264,7 +286,12 @@ export default function App() {
       }
     })();
 
-    const unsubWin = window.api.onWindowStateChanged((st) => setWindowState(st));
+    const unsubWin = window.api.onWindowStateChanged((st) => {
+      setWindowState(st);
+      if (st?.leftFullScreen) {
+        setBigPictureMode((prev) => (prev ? false : prev));
+      }
+    });
     const unsubProg = window.api.onImportProgress((prog) => {
       setImportProgress((prev) => {
         if (!prev && prog) setScanOverlayMinimized(false);
@@ -339,9 +366,10 @@ export default function App() {
       setSelectedGameId(null);
       setActivePage('library');
       playConfirmChime(true);
-      if (payload?.openBigPicture) {
+      if (payload?.openBigPicture === true) {
         setBigPictureMode(true);
-        window.api.setFullscreen(true);
+      } else if (payload?.openBigPicture === false) {
+        setBigPictureMode(false);
       }
     });
 
@@ -400,6 +428,72 @@ export default function App() {
       if (next) setUpdaterState(next);
     });
 
+    window.api.getActiveDecompJob?.().then((job) => {
+      if (mounted && job) setActiveDecompJob(job);
+    }).catch(() => {});
+    const unsubDecomp = window.api.onDecompSetupProgress?.((job) => {
+      if (!job) return;
+      setActiveDecompJob(job);
+      if (job.jobId) {
+        setDecompSetupModal((prev) => {
+          if (!prev) return prev;
+          const isMainInstall = prev.activeJobId && prev.activeJobId === job.jobId;
+          const isAiBatch = prev.aiJobId && prev.aiJobId === job.jobId;
+          if (!isMainInstall && !isAiBatch) return prev;
+          const next = { ...prev };
+          if (job.actionResults && Object.keys(job.actionResults).length > 0) {
+            next.aiActionResults = job.actionResults;
+          }
+          if (job.status === 'done') {
+            if (isMainInstall) {
+              next.installing = false;
+              next.activeJobId = '';
+              if (job.installDir) next.installedDir = job.installDir;
+            }
+            if (isAiBatch) {
+              next.aiPhase = 'done';
+              next.aiJobId = '';
+              next.aiError = '';
+            }
+          } else if (job.status === 'extracted') {
+            if (isMainInstall) {
+              next.installing = false;
+              next.activeJobId = '';
+              if (job.installDir) next.installedDir = job.installDir;
+            }
+          } else if (job.status === 'error' || job.status === 'canceled') {
+            const canceled = job.status === 'canceled';
+            if (isMainInstall) {
+              next.installing = false;
+              next.activeJobId = '';
+              next.installError = canceled ? 'Instalasi dibatalkan.' : job.error || next.installError;
+            }
+            if (isAiBatch) {
+              next.aiPhase = canceled ? 'ready' : 'error';
+              next.aiJobId = '';
+              next.aiError = canceled ? 'Dibatalkan oleh pengguna.' : job.error || next.aiError;
+            }
+          }
+          return next;
+        });
+      }
+
+      if (
+        (job.status === 'done' || job.status === 'error') &&
+        (decompModalHiddenRef.current || activePageRef.current !== 'downloads')
+      ) {
+        const key = `${job.jobId || 'job'}:${job.status}`;
+        if (lastNotifiedDecompJobRef.current !== key) {
+          lastNotifiedDecompJobRef.current = key;
+          if (job.status === 'done') {
+            showToast(`${job.title || 'Port'} selesai di-setup & siap dimainkan!`, 'success');
+          } else {
+            showToast(`Setup ${job.title || 'Port'} gagal: ${job.error || 'Error'}`, 'error');
+          }
+        }
+      }
+    });
+
     return () => {
       mounted = false;
       unsubWin?.();
@@ -413,6 +507,7 @@ export default function App() {
       unsubSettingsTab?.();
       unsubOpenMap?.();
       unsubUpdater?.();
+      unsubDecomp?.();
     };
   }, [showToast]);
 
@@ -901,6 +996,46 @@ export default function App() {
     [runSourceImport]
   );
   const handleImportGog = useCallback(() => runSourceImport('GOG', window.api.importGog), [runSourceImport]);
+  const handleImportDecompBuddy = useCallback(
+    () => runSourceImport('Decomp Buddy', window.api.importDecompBuddy),
+    [runSourceImport]
+  );
+
+  const handleImportAllLaunchers = useCallback(async () => {
+    setAddMenuOpen(false);
+    const tasks = [
+      window.api.importSteam,
+      window.api.importEpic,
+      window.api.importRiot,
+      window.api.importRockstar,
+      window.api.importUbisoft,
+      window.api.importGog,
+      window.api.importDecompBuddy,
+    ].filter((fn) => typeof fn === 'function');
+
+    let totalAdded = 0;
+    let totalSkipped = 0;
+    let scannedSources = 0;
+    let latestGames = null;
+
+    for (const apiFn of tasks) {
+      try {
+        const res = await apiFn();
+        if (Array.isArray(res?.games)) latestGames = res.games;
+        totalAdded += Number(res?.addedCount || 0);
+        totalSkipped += Number(res?.skippedCount || 0);
+        scannedSources += 1;
+      } catch {
+        // Lewati sumber yang gagal agar launcher lain tetap terpindai
+      }
+    }
+
+    if (latestGames) setGames(latestGames);
+    showToast(
+      `Auto-Scan Semua Launcher: ${totalAdded} game baru (${totalSkipped} sudah ada dari ${scannedSources} sumber).`,
+      totalAdded > 0 ? 'success' : 'info'
+    );
+  }, [showToast]);
 
   const handleScanEmulator = useCallback(
     async (profile) => {
@@ -1289,7 +1424,23 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName;
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const isTyping =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(document.activeElement?.isContentEditable);
+
+      if (e.key === 'Escape' && shortcutsOpen) {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        return;
+      }
+
+      if (!isTyping && e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
 
       if (e.ctrlKey && e.key === '\\') {
         e.preventDefault();
@@ -1332,6 +1483,7 @@ export default function App() {
     handleLaunchGame,
     optimizerGame,
     selectedGame,
+    shortcutsOpen,
     showSettings,
   ]);
 
@@ -1419,10 +1571,10 @@ export default function App() {
     return () => observer.disconnect();
   }, [bigPictureMode, selectedGame, activePage, showLivingStage, games.length]);
 
-  // Idle Attract Mode / Cinema Screensaver timer
+  // Idle Attract Mode / Cinema Screensaver timer (Console Mode only to avoid interrupting Desktop work)
   useEffect(() => {
     const mins = Number(settings.attractModeMinutes ?? 2);
-    if (isSuspended || anyGameRunning || attractModeOpen) {
+    if (!bigPictureMode || isSuspended || anyGameRunning || attractModeOpen) {
       if (isSuspended || anyGameRunning) setAttractModeOpen(false);
       return undefined;
     }
@@ -1432,6 +1584,7 @@ export default function App() {
       launchingGame ||
       editingGame ||
       showSettings ||
+      shortcutsOpen ||
       deleteCandidate ||
       commandOpen ||
       controlCenterOpen ||
@@ -1461,6 +1614,7 @@ export default function App() {
     };
   }, [
     settings.attractModeMinutes,
+    bigPictureMode,
     isSuspended,
     anyGameRunning,
     attractModeOpen,
@@ -1468,9 +1622,12 @@ export default function App() {
     launchingGame,
     editingGame,
     showSettings,
+    shortcutsOpen,
     deleteCandidate,
     commandOpen,
     controlCenterOpen,
+    aiDrawerOpen,
+    optimizerGame,
     importProgress,
   ]);
 
@@ -1620,7 +1777,7 @@ export default function App() {
 
               <TelemetryPill suspended={isSuspended || anyGameRunning} gamepadConnected={gamepadConnected} />
 
-              <span className="hidden md:inline unr-terminal text-[18px] text-white px-1">
+              <span className="hidden xl:inline unr-terminal text-[18px] text-white px-1">
                 {clock}
               </span>
 
@@ -1645,8 +1802,16 @@ export default function App() {
                       exit={{ opacity: 0, y: -6, scale: 0.96 }}
                       transition={{ duration: 0.14 }}
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute right-0 mt-2 w-56 rounded-xl bg-[#071801]/96 backdrop-blur-xl border border-[#D8FF3D]/35 shadow-[0_20px_50px_rgba(0,0,0,0.85)] py-1.5 z-50"
+                      className="absolute right-0 mt-2 w-60 rounded-xl bg-[#071801]/96 backdrop-blur-xl border border-[#D8FF3D]/35 shadow-[0_20px_50px_rgba(0,0,0,0.85)] py-1.5 z-50"
                     >
+                      <button
+                        onClick={handleImportAllLaunchers}
+                        className="w-full px-4 py-2 text-left text-xs font-bold text-[#D8FF3D] hover:bg-[#12340A] flex items-center gap-2.5"
+                      >
+                        <RefreshIcon className="w-3.5 h-3.5 shrink-0" />
+                        Auto-Scan Semua Launcher PC
+                      </button>
+                      <div className="my-1 border-t border-white/10" />
                       <button
                         onClick={handleScanFolder}
                         className="w-full px-4 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5"
@@ -1670,35 +1835,14 @@ export default function App() {
                         Import Steam Library
                       </button>
                       <button
-                        onClick={handleImportEpic}
-                        className="w-full px-4 py-2 text-left text-xs text-white hover:bg-[#12340A] flex items-center gap-2.5"
-                      >
-                        <RefreshIcon className="w-3.5 h-3.5" />
-                        Import Epic Games
-                      </button>
-                      <button
-                        onClick={handleImportRiot}
-                        className="w-full px-4 py-2 text-left text-xs text-[#FF7B7B] hover:bg-[#12340A] flex items-center gap-2.5"
-                      >
-                        <RefreshIcon className="w-3.5 h-3.5" />
-                        Import Riot Games
-                      </button>
-                      <button
-                        onClick={handleImportRockstar}
-                        className="w-full px-4 py-2 text-left text-xs text-[#FFB020] hover:bg-[#12340A] flex items-center gap-2.5"
-                      >
-                        <RefreshIcon className="w-3.5 h-3.5" />
-                        Import Rockstar Games
-                      </button>
-                      <button
                         onClick={() => {
                           setAddMenuOpen(false);
                           setSettingsInitialTab('library');
                           setShowSettings(true);
                         }}
-                        className="w-full px-4 py-2 text-left text-xs text-[#D8FF3D] hover:bg-[#12340A] flex items-center gap-2.5"
+                        className="w-full px-4 py-2 text-left text-xs text-[#DCEBD2] hover:bg-[#12340A] flex items-center gap-2.5"
                       >
-                        <GamepadIcon className="w-3.5 h-3.5" />
+                        <GamepadIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
                         Emulator &amp; Launcher Lainnya...
                       </button>
                       <div className="my-1 border-t border-white/10" />
@@ -1751,7 +1895,7 @@ export default function App() {
               <button
                 onClick={() => setControlCenterOpen(true)}
                 className="inline-flex items-center justify-center w-[30px] h-[30px] rounded-[9px] bg-[#0D2405]/75 border border-white/10 text-[#DCEBD2]/75 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition"
-                title="Control Center & Tema (Quick Settings)"
+                title="Control Center (Aksi Cepat & Tema)"
                 aria-label="Control Center"
               >
                 <SlidersIcon className="w-4 h-4" />
@@ -1943,7 +2087,16 @@ export default function App() {
                     initialTab={downloadsTab}
                     onDownloadsChange={setDownloads}
                     onLibraryRefresh={(updatedGames) => setGames(updatedGames)}
+                    onOpenGame={(gameId) => {
+                      setActivePage('library');
+                      if (gameId) handleOpenDetail(gameId);
+                    }}
                     onToast={showToast}
+                    decompSetupModal={decompSetupModal}
+                    setDecompSetupModal={setDecompSetupModal}
+                    decompModalHidden={decompModalHidden}
+                    setDecompModalHidden={setDecompModalHidden}
+                    activeDecompJob={activeDecompJob}
                   />
                 </motion.div>
               ) : (
@@ -1970,17 +2123,14 @@ export default function App() {
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left">
                         <button
-                          onClick={async () => {
-                            await handleImportSteam();
-                            await handleImportEpic();
-                          }}
+                          onClick={handleImportAllLaunchers}
                           className="p-6 rounded-xl bg-[#0D2405] hover:bg-[#12340A] border border-white/10 hover:border-[#2FA8FF]/70 transition"
                         >
                           <div className="text-sm font-bold text-[#2FA8FF] mb-1.5">
-                            Auto-Import Steam &amp; Epic
+                            Auto-Scan Semua Launcher PC
                           </div>
                           <p className="text-xs text-[#DCEBD2]/70">
-                            Deteksi game terinstal lengkap dengan poster, logo, trailer, &amp; screenshot.
+                            Deteksi otomatis Steam, Epic, Riot, Rockstar, Ubisoft, GOG, &amp; Decomp Buddy dalam 1 klik.
                           </p>
                         </button>
 
@@ -2736,12 +2886,14 @@ export default function App() {
                       gameName={selectedGame?.name || runningGames[0]?.name || 'Umum'}
                       onToggleExpand={() => setMapExpandedModal(true)}
                       onClose={() => setFallbackMapOpen(false)}
-                      onAskAiFindMap={(name, intent) => {
+                      onAskAiFindMap={(name, intent, targetUrl) => {
                         setWorkbenchPanel('ai');
                         setAiInitialPrompt(
-                          intent === 'native'
-                            ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
-                            : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
+                          intent === 'import_web' && targetUrl
+                            ? `Inspeksi peta web "${targetUrl}" untuk game "${name}" menggunakan tool inspect_web_map (dan endpoint JSON/GeoJSON open-source yang ditemukan). Lalu susun blok gc-action import_native_map_recipe agar launcher mengimpornya menjadi Peta Native offline. Jika situs terproteksi Cloudflare/komersial, sarankan tetap memakai mode Peta Web (set_game_map).`
+                            : intent === 'native'
+                              ? `Carikan peta web open-source untuk game "${name}" lalu inspeksi endpoint JSON/tile-nya dengan tool inspect_web_map dan susun gc-action import_native_map_recipe; atau jika tidak ada peta web open-source, scan folder instalasi/save game "${name}" menggunakan scan_game_files / read_file untuk merakit gc-action save_native_map_pack.`
+                              : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                         );
                         setAiDrawerOpen(true);
                       }}
@@ -3043,14 +3195,16 @@ export default function App() {
                   setMapExpandedModal(false);
                   if (!isWorkbenchDockedOpen) setFallbackMapOpen(false);
                 }}
-                onAskAiFindMap={(name, intent) => {
+                onAskAiFindMap={(name, intent, targetUrl) => {
                   setMapExpandedModal(false);
                   if (!isWorkbenchDockedOpen) setFallbackMapOpen(false);
                   setWorkbenchPanel('ai');
                   setAiInitialPrompt(
-                    intent === 'native'
-                      ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
-                      : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
+                    intent === 'import_web' && targetUrl
+                      ? `Inspeksi peta web "${targetUrl}" untuk game "${name}" menggunakan tool inspect_web_map (dan endpoint JSON/GeoJSON open-source yang ditemukan). Lalu susun blok gc-action import_native_map_recipe agar launcher mengimpornya menjadi Peta Native offline. Jika situs terproteksi Cloudflare/komersial, sarankan tetap memakai mode Peta Web (set_game_map).`
+                      : intent === 'native'
+                        ? `Carikan peta web open-source untuk game "${name}" lalu inspeksi endpoint JSON/tile-nya dengan tool inspect_web_map dan susun gc-action import_native_map_recipe; atau jika tidak ada peta web open-source, scan folder instalasi/save game "${name}" menggunakan scan_game_files / read_file untuk merakit gc-action save_native_map_pack.`
+                        : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                   );
                   setAiDrawerOpen(true);
                 }}
@@ -3088,6 +3242,8 @@ export default function App() {
             onImportRockstar={handleImportRockstar}
             onImportUbisoft={handleImportUbisoft}
             onImportGog={handleImportGog}
+            onImportDecompBuddy={handleImportDecompBuddy}
+            onImportAllLaunchers={handleImportAllLaunchers}
             onScanEmulator={handleScanEmulator}
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
@@ -3124,6 +3280,96 @@ export default function App() {
           </div>
         )}
 
+        {/* Panduan Pintasan Keyboard & Controller (?) */}
+        {shortcutsOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            onClick={() => setShortcutsOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="unr-modal-panel w-full max-w-lg overflow-hidden p-5 space-y-4"
+            >
+              <span className="unr-corner unr-corner--tl" />
+              <span className="unr-corner unr-corner--tr" />
+              <span className="unr-corner unr-corner--bl" />
+              <span className="unr-corner unr-corner--br" />
+
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                  <h3 className="unr-tech text-sm text-white">PANDUAN PINTAS</h3>
+                  <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
+                    Cukup hafalkan 1 tombol utama (<code className="text-[#D8FF3D]">Ctrl+Shift+O</code>) saat bermain untuk akses AI, Peta, Audio &amp; Capture.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(false)}
+                  className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-[#D8FF3D] hover:bg-white/8"
+                  aria-label="Tutup Panduan Pintas"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">UTAMA</div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {[
+                      ['Ctrl+Shift+O', 'Buka Game Bar Overlay saat bermain'],
+                      ['Ctrl+Shift+G', 'Buka / fokuskan Launcher & Mode Konsol'],
+                      ['Ctrl+K', 'Cari Game Cepat'],
+                      ['Ctrl+\\', 'Buka / tutup Workbench AI & Peta'],
+                    ].map(([keys, desc]) => (
+                      <div key={keys} className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                        <span className="text-[#DCEBD2]/85">{desc}</span>
+                        <kbd className="px-2 py-0.5 rounded bg-[#12340A] border border-[#D8FF3D]/45 font-mono text-[10px] text-[#D8FF3D] shrink-0">{keys}</kbd>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">IN-GAME CEPAT</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {[
+                      ['Ctrl+Shift+A', 'Tanya AI / Lihat Layar'],
+                      ['Ctrl+Shift+T', 'Terjemahkan Layar'],
+                      ['Ctrl+Shift+B', 'Baca Buku / Surat'],
+                      ['Ctrl+Shift+M', 'Peta Interaktif'],
+                      ['Ctrl+Shift+S', 'Screenshot Cepat'],
+                    ].map(([keys, desc]) => (
+                      <div key={keys} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                        <span className="text-[#DCEBD2]/80 truncate">{desc}</span>
+                        <kbd className="px-1.5 py-0.5 rounded bg-[#12340A] border border-white/15 font-mono text-[10px] text-white shrink-0">{keys}</kbd>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">CONTROLLER</div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                      <div className="font-bold text-[#D8FF3D]">Guide / Home</div>
+                      <div className="text-[#DCEBD2]/70 mt-0.5">Game Bar / Konsol</div>
+                    </div>
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                      <div className="font-bold text-[#D8FF3D]">LB / RB</div>
+                      <div className="text-[#DCEBD2]/70 mt-0.5">Pindah Kategori</div>
+                    </div>
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                      <div className="font-bold text-[#D8FF3D]">Menu / Options</div>
+                      <div className="text-[#DCEBD2]/70 mt-0.5">Control Center</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* 34px Anchored Bottom HUD Rail (replaces overlapping corner pills) */}
         {!bigPictureMode && (
           <AnchoredBottomHud
@@ -3141,6 +3387,7 @@ export default function App() {
               setActivePage('downloads');
             }}
             onRestoreScan={() => setScanOverlayMinimized(false)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
             desktopHints={
               selectedGame
                 ? [
@@ -3173,6 +3420,174 @@ export default function App() {
             }
           />
         )}
+
+        {/* Floating Background Decomp / Recomp Setup Progress Card */}
+        <AnimatePresence>
+          {!bigPictureMode &&
+            activeDecompJob &&
+            (activeDecompJob.status === 'running' ||
+              activeDecompJob.status === 'done' ||
+              activeDecompJob.status === 'error') &&
+            (!decompSetupModal || decompModalHidden || activePage !== 'downloads') && (
+              <motion.div
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.97 }}
+                transition={{ duration: 0.18 }}
+                className={`fixed right-6 z-40 w-80 rounded-2xl bg-[#071801]/95 backdrop-blur-xl border p-4 shadow-2xl ${
+                  activeDecompJob.status === 'error'
+                    ? 'border-rose-400/55'
+                    : activeDecompJob.status === 'done'
+                      ? 'border-emerald-400/55'
+                      : 'border-[#D8FF3D]/55'
+                } ${
+                  updaterState &&
+                  (updaterState.status === 'downloading' ||
+                    updaterState.status === 'downloaded' ||
+                    (updaterState.status === 'available' &&
+                      dismissedUpdateVersion !== updaterState.latestVersion))
+                    ? 'bottom-56'
+                    : 'bottom-12'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#D8FF3D]/15 text-[#D8FF3D]">
+                        {activeDecompJob.mode === 'ai' ? 'AI Setup' : 'Setup Port'}
+                      </span>
+                      {activeDecompJob.status === 'running' && activeDecompJob.startedAt && decompClockTick >= 0 && (
+                        <span className="text-[10.5px] font-mono text-[#DCEBD2]/70">
+                          {(() => {
+                            const sec = Math.max(0, Math.floor((Date.now() - activeDecompJob.startedAt) / 1000));
+                            const m = Math.floor(sec / 60);
+                            const s = sec % 60;
+                            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+                          })()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-bold text-white truncate mt-1">
+                      {activeDecompJob.title || 'Port PC'}
+                    </div>
+                  </div>
+                  {activeDecompJob.status !== 'running' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.api.clearActiveDecompJob?.();
+                        setActiveDecompJob(null);
+                      }}
+                      className="p-1 rounded-lg text-[#DCEBD2]/60 hover:text-white hover:bg-white/10"
+                      aria-label="Tutup kartu setup"
+                    >
+                      <CloseIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {activeDecompJob.status === 'running' && (
+                  <>
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#DCEBD2]/85">
+                      <span className="truncate">{activeDecompJob.detail || activeDecompJob.phase}</span>
+                      <span className="font-mono font-bold text-[#D8FF3D] shrink-0">
+                        {activeDecompJob.percent ?? 0}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#12340A] overflow-hidden">
+                      <div
+                        className="h-full bg-[#D8FF3D] transition-all duration-300"
+                        style={{ width: `${activeDecompJob.percent ?? 0}%` }}
+                      />
+                    </div>
+                    <div className="mt-3 flex items-center gap-2">
+                      {decompSetupModal && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivePage('downloads');
+                            setDecompModalHidden(false);
+                          }}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801]"
+                        >
+                          Lihat Detail
+                        </button>
+                      )}
+                      {activeDecompJob.jobId && (
+                        <button
+                          type="button"
+                          onClick={() => window.api.cancelDecompInstall?.(activeDecompJob.jobId)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-bold text-rose-200"
+                        >
+                          Batalkan
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {activeDecompJob.status === 'done' && (
+                  <>
+                    <p className="mt-1.5 text-[11px] text-emerald-200">
+                      {activeDecompJob.detail || 'Setup selesai & siap dimainkan!'}
+                    </p>
+                    <div className="mt-3 flex items-center gap-2">
+                      {activeDecompJob.installedGameId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const gId = activeDecompJob.installedGameId;
+                            window.api.clearActiveDecompJob?.();
+                            setActiveDecompJob(null);
+                            setDecompSetupModal(null);
+                            setActivePage('library');
+                            handleOpenDetail(gId);
+                          }}
+                          className="flex-1 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801]"
+                        >
+                          Buka Game
+                        </button>
+                      )}
+                      {decompSetupModal && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivePage('downloads');
+                            setDecompModalHidden(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#12340A] border border-white/15 text-[11px] font-semibold text-white"
+                        >
+                          Lihat Modal
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {activeDecompJob.status === 'error' && (
+                  <>
+                    <p className="mt-1.5 text-[11px] text-rose-200 line-clamp-3">
+                      {activeDecompJob.error || activeDecompJob.detail || 'Setup port gagal.'}
+                    </p>
+                    {decompSetupModal && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivePage('downloads');
+                            setDecompModalHidden(false);
+                          }}
+                          className="flex-1 px-3 py-1.5 rounded-lg bg-rose-400/25 border border-rose-300/40 text-[11px] font-bold text-white"
+                        >
+                          Lihat Error
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </motion.div>
+            )}
+        </AnimatePresence>
 
         {/* App Update Confirmation Card (GitHub Releases) */}
         <AnimatePresence>

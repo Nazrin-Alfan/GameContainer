@@ -128,15 +128,29 @@ export function SettingsModal({
   onImportRockstar,
   onImportUbisoft,
   onImportGog,
+  onImportDecompBuddy,
+  onImportAllLaunchers,
   onScanEmulator,
   onExportJson,
   onImportJson,
 }) {
   const [tab, setTab] = useState(initialTab); // 'general' | 'library' | 'keys' | 'backup'
+  const normalizeSnapshot = (val) =>
+    JSON.stringify({
+      ...(val || {}),
+      emulators: Array.isArray(val?.emulators) ? val.emulators : [],
+    });
   const [form, setForm] = useState({
     ...settings,
     emulators: Array.isArray(settings?.emulators) ? settings.emulators.map((e) => ({ ...e })) : [],
   });
+  const [savedJson, setSavedJson] = useState(() =>
+    normalizeSnapshot({
+      ...settings,
+      emulators: Array.isArray(settings?.emulators) ? settings.emulators.map((e) => ({ ...e })) : [],
+    })
+  );
+  const hasUnsavedChanges = normalizeSnapshot(form) !== savedJson;
   const [showKeys, setShowKeys] = useState(false);
   const [busyAction, setBusyAction] = useState('');
   const [igdbTestState, setIgdbTestState] = useState({ testing: false, ok: null, message: '' });
@@ -155,6 +169,24 @@ export function SettingsModal({
   const [mobileCopyMsg, setMobileCopyMsg] = useState('');
   const [mobileError, setMobileError] = useState('');
   const [updaterState, setUpdaterState] = useState(null);
+  const [romIndexInfo, setRomIndexInfo] = useState(null);
+  const [romScanning, setRomScanning] = useState(false);
+  const [romScanProgress, setRomScanProgress] = useState(null);
+
+  useEffect(() => {
+    if (tab !== 'library') return undefined;
+    let alive = true;
+    window.api.getRomIndexStatus?.().then((info) => {
+      if (alive && info) setRomIndexInfo(info);
+    });
+    const unsub = window.api.onRomScanProgress?.((p) => {
+      if (alive) setRomScanProgress(p);
+    });
+    return () => {
+      alive = false;
+      unsub?.();
+    };
+  }, [tab]);
 
   useEffect(() => {
     if (tab !== 'mobile') return undefined;
@@ -456,6 +488,7 @@ export function SettingsModal({
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSavedJson(normalizeSnapshot(form));
     await onSaveSettings(form);
     onClose();
   };
@@ -514,7 +547,8 @@ export function SettingsModal({
           ))}
         </div>
 
-        <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+        <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           {tab === 'general' && (
             <>
               <div>
@@ -621,6 +655,13 @@ export function SettingsModal({
                           type="button"
                           onClick={() => {
                             setForm((p) => ({ ...p, themePreset: preset.id }));
+                            setSavedJson((prev) => {
+                              try {
+                                return JSON.stringify({ ...JSON.parse(prev), themePreset: preset.id });
+                              } catch {
+                                return prev;
+                              }
+                            });
                             onSaveSettings?.({ themePreset: preset.id });
                           }}
                           className={`p-3 rounded-xl border text-left transition ${
@@ -731,7 +772,7 @@ export function SettingsModal({
                   <div className="pr-3">
                     <div className="text-sm font-medium text-white">Bangunkan launcher dengan tombol Home / Guide Controller</div>
                     <div className="text-xs text-[#DCEBD2]/65">
-                      Mendukung tombol Xbox Guide, PS (DualSense/DS4), &amp; Switch Home kapan saja (alternatif keyboard: <code className="text-[#D8FF3D]">Ctrl+Shift+G</code>). Prioritas terhadap Xbox Game Bar dapat diatur otomatis di bawah.
+                      Mendukung tombol Xbox Guide, PS (DualSense/DS4), &amp; Switch Home kapan saja. Alternatif keyboard: <code className="text-[#D8FF3D]">Ctrl+Shift+G</code> (buka Launcher/Konsol) dan <code className="text-[#D8FF3D]">Ctrl+Shift+O</code> (Game Bar saat main). Prioritas terhadap Xbox Game Bar dapat diatur di bawah.
                     </div>
                   </div>
                   <input
@@ -1062,9 +1103,22 @@ export function SettingsModal({
               </div>
 
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80 mb-2.5">
-                  Auto-Import Launcher PC
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80">
+                    Auto-Import Launcher PC
+                  </h3>
+                  {onImportAllLaunchers && (
+                    <button
+                      type="button"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => runImporter('all', onImportAllLaunchers)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801] transition disabled:opacity-60"
+                    >
+                      <RefreshIcon className={`w-3.5 h-3.5 shrink-0 ${busyAction === 'all' ? 'animate-spin' : ''}`} />
+                      {busyAction === 'all' ? 'Memindai Semua Launcher...' : 'Auto-Scan Semua Launcher PC (1 Klik)'}
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {[
                     { key: 'steam', label: 'Steam', busyLabel: 'Mengimpor Steam...', fn: onImportSteam, cls: 'border-[#66C0F4]/35 text-[#66C0F4]' },
@@ -1073,6 +1127,7 @@ export function SettingsModal({
                     { key: 'rockstar', label: 'Rockstar Games', busyLabel: 'Mengimpor Rockstar...', fn: onImportRockstar, cls: 'border-[#FBBF24]/35 text-[#FDE68A]' },
                     { key: 'ubisoft', label: 'Ubisoft Connect', busyLabel: 'Mengimpor Ubisoft...', fn: onImportUbisoft, cls: 'border-[#38BDF8]/35 text-[#7DD3FC]' },
                     { key: 'gog', label: 'GOG Galaxy', busyLabel: 'Mengimpor GOG...', fn: onImportGog, cls: 'border-[#C084FC]/35 text-[#E9D5FF]' },
+                    { key: 'decomp-buddy', label: 'Decomp Buddy', busyLabel: 'Mengimpor Decomp Buddy...', fn: onImportDecompBuddy, cls: 'border-[#D8FF3D]/45 text-[#D8FF3D]' },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -1216,6 +1271,106 @@ export function SettingsModal({
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Decomp & ROM Library Indexer */}
+              <div className="pt-4 border-t border-white/10 space-y-3">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DCEBD2]/80">
+                    Decomp &amp; Recomp + Koleksi ROM Legal
+                  </h3>
+                  <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
+                    Atur folder instalasi PC Port dan folder koleksi ROM untuk pencocokan otomatis di tab Decomp &amp; Recomp.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-[#DCEBD2]/75 mb-1">
+                    Folder Instalasi Decomp/Recomp Ports
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={form.decompInstallFolder || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, decompInstallFolder: e.target.value }))}
+                      placeholder="Default: Documents\UNRENDERED Ports"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#0D2405] border border-white/12 text-xs font-mono text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handlePickFolder('decompInstallFolder')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-medium text-white"
+                    >
+                      <FolderIcon className="w-4 h-4" />
+                      Pilih
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#DCEBD2]/75">
+                      Folder Koleksi ROM ({(form.romLibraryFolders || []).length}) — Terindeks: {romIndexInfo?.entries?.length || 0} file
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const picked = await window.api.pickFolder();
+                          if (!picked) return;
+                          const next = Array.from(new Set([...(form.romLibraryFolders || []), picked]));
+                          setForm((prev) => ({ ...prev, romLibraryFolders: next }));
+                          await window.api.setRomFolders?.(next);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-[11px] font-semibold text-white"
+                      >
+                        + Tambah Folder ROM
+                      </button>
+                      <button
+                        type="button"
+                        disabled={romScanning}
+                        onClick={async () => {
+                          setRomScanning(true);
+                          await window.api.setRomFolders?.(form.romLibraryFolders || []);
+                          const res = await window.api.scanRomLibrary?.();
+                          setRomScanning(false);
+                          setRomScanProgress(null);
+                          if (res?.entries) setRomIndexInfo(res);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[11px] font-extrabold text-[#071801] disabled:opacity-50"
+                      >
+                        {romScanning
+                          ? romScanProgress?.total
+                            ? `Memindai (${romScanProgress.current}/${romScanProgress.total})...`
+                            : 'Memindai...'
+                          : 'Scan Koleksi ROM'}
+                      </button>
+                    </div>
+                  </div>
+                  {(form.romLibraryFolders || []).length > 0 && (
+                    <div className="space-y-1">
+                      {(form.romLibraryFolders || []).map((dir) => (
+                        <div
+                          key={dir}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#041000] border border-white/8 text-[11px] font-mono text-[#DCEBD2]/80"
+                        >
+                          <span className="truncate">{dir}</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const next = (form.romLibraryFolders || []).filter((d) => d !== dir);
+                              setForm((prev) => ({ ...prev, romLibraryFolders: next }));
+                              await window.api.setRomFolders?.(next);
+                            }}
+                            className="text-rose-300 hover:text-rose-200 text-[10px] font-sans font-semibold shrink-0"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1987,21 +2142,39 @@ export function SettingsModal({
             </div>
           )}
 
-          {/* Footer */}
-          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
-            >
-              Tutup
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801] shadow-[2px_2px_0_#020800]"
-            >
-              Simpan Pengaturan
-            </button>
+          </div>
+
+          {/* Sticky Footer */}
+          <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-3.5 border-t border-white/10 bg-[#041000]/85">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              {hasUnsavedChanges ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-[#FFB020] animate-pulse shrink-0" />
+                  <span className="text-[#FFD27D] font-medium truncate">Ada perubahan belum disimpan</span>
+                </>
+              ) : (
+                <span className="text-[#DCEBD2]/55 truncate">Semua pengaturan tersimpan</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
+              >
+                {hasUnsavedChanges ? 'Batal' : 'Tutup'}
+              </button>
+              <button
+                type="submit"
+                className={`px-5 py-2 rounded-xl text-sm font-extrabold transition ${
+                  hasUnsavedChanges
+                    ? 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] shadow-[2px_2px_0_#020800]'
+                    : 'bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 text-[#D8FF3D]'
+                }`}
+              >
+                Simpan Pengaturan
+              </button>
+            </div>
           </div>
         </form>
       </div>
