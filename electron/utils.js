@@ -1,5 +1,6 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { validateImportRecipe } = require('./webMapImporter');
 
 const ALLOWED_URI_PROTOCOLS = new Set([
   'steam:',
@@ -21,6 +22,8 @@ const STEAM_IGNORED_NAME_RE = /\b(proton|steam linux runtime|steamworks common r
 function normalizeGameName(name) {
   return String(name || '')
     .replace(/™|®|©/gi, '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -29,6 +32,40 @@ function normalizeGameName(name) {
 function normalizePathKey(filePath) {
   if (!filePath || typeof filePath !== 'string') return '';
   return path.win32.normalize(filePath).trim().toLowerCase();
+}
+
+const BLOCKED_LAUNCH_ENV_KEYS = new Set([
+  'PATH',
+  'PATHEXT',
+  'COMSPEC',
+  'SYSTEMROOT',
+  'WINDIR',
+  'TEMP',
+  'TMP',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'USERPROFILE',
+  'HOME',
+  'NODE_OPTIONS',
+  'ELECTRON_RUN_AS_NODE',
+  'LD_PRELOAD',
+  'LD_LIBRARY_PATH',
+]);
+
+function sanitizeLaunchEnv(rawEnv) {
+  if (!rawEnv || typeof rawEnv !== 'object' || Array.isArray(rawEnv)) return {};
+  const out = {};
+  for (const [rawKey, rawVal] of Object.entries(rawEnv)) {
+    const key = String(rawKey || '').trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) continue;
+    const upper = key.toUpperCase();
+    if (BLOCKED_LAUNCH_ENV_KEYS.has(upper) || upper.startsWith('RECOMPLAUNCHER_')) continue;
+    if (rawVal == null) continue;
+    const val = String(rawVal).replace(/[\r\n]/g, '').slice(0, 512);
+    out[key] = val;
+    if (Object.keys(out).length >= 24) break;
+  }
+  return out;
 }
 
 function migrateGameEntry(raw) {
@@ -118,6 +155,8 @@ function migrateGameEntry(raw) {
     cover = '';
   }
 
+  const launchEnv = sanitizeLaunchEnv(item.launchEnv);
+
   return {
     id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
     name,
@@ -125,6 +164,7 @@ function migrateGameEntry(raw) {
     launchType,
     launchUri: rawLaunchUri,
     launchArgs: typeof item.launchArgs === 'string' ? item.launchArgs : '',
+    ...(Object.keys(launchEnv).length ? { launchEnv } : {}),
     installDir,
     processName,
     romPath: typeof item.romPath === 'string' ? item.romPath.trim() : '',
@@ -490,6 +530,171 @@ function isGoodTitleMatch(queryName, candidateName) {
     if (cTokens.has(tok)) matched += 1;
   }
   return matched / qTokens.length >= 0.6;
+}
+
+const UNOFFICIAL_METADATA_RE =
+  /\b(unreal engine|fan\s*(?:remake|game|recreation)|recomp(?:iled)?|decomp(?:ilation)?|randomizer|rom\s*hack|hd\s*texture|mod|beta|demo|alpha|soundtrack|ost|artbook|expansion\s*pass|dlc|online)\b/i;
+
+const CONSOLE_PLATFORM_RULES = {
+  'Nintendo Switch 2': { ids: [508], re: /\bnintendo\s*switch\s*2\b|\bswitch\s*2\b|\bns2\b/i },
+  'Nintendo Switch': { ids: [130], re: /\bnintendo\s*switch\b(?!\s*2)|\bswitch\b(?!\s*2)|\bnx\b/i },
+  'Nintendo 64': { ids: [4], re: /\bnintendo\s*64\b|\bn64\b/i },
+  'Nintendo 3DS': { ids: [37, 137], re: /\b(?:new\s*)?nintendo\s*3ds\b|\b3ds\b/i },
+  'Nintendo DS': { ids: [20, 159], re: /\bnintendo\s*ds\b|\bnds\b/i },
+  GameCube: { ids: [21], re: /\bgamecube\b|\bngc\b/i },
+  Wii: { ids: [5], re: /\bnintendo\s*wii\b(?!\s*u)|\bwii\b(?!\s*u)/i },
+  'Wii U': { ids: [41], re: /\bwii\s*u\b|\bwiiu\b/i },
+  SNES: { ids: [19, 58], re: /\bsnes\b|\bsuper\s*nintendo\b|\bsuper\s*famicom\b/i },
+  NES: { ids: [18, 99], re: /\bnes\b|\bfamicom\b|\bnintendo\s*entertainment\s*system\b/i },
+  'Game Boy Advance': { ids: [24], re: /\bgame\s*boy\s*advance\b|\bgba\b/i },
+  'Game Boy': { ids: [33, 22], re: /\bgame\s*boy(?:\s*color)?\b(?!\s*advance)|\bgbc?\b/i },
+  PlayStation: { ids: [7], re: /(?:^playstation$|\bplaystation\s*1\b|\bps1\b|\bpsx\b|\bsony\s*playstation\b(?!\s*[2345]))/i },
+  'PlayStation 2': { ids: [8], re: /\bplaystation\s*2\b|\bps2\b/i },
+  'PlayStation 3': { ids: [9], re: /\bplaystation\s*3\b|\bps3\b/i },
+  'PlayStation 4': { ids: [48], re: /\bplaystation\s*4\b|\bps4\b/i },
+  'PlayStation 5': { ids: [167], re: /\bplaystation\s*5\b|\bps5\b/i },
+  'PlayStation Portable': { ids: [38], re: /\bplaystation\s*portable\b|\bpsp\b/i },
+  'Xbox 360': { ids: [12], re: /\bxbox\s*360\b|\bx360\b/i },
+  Xbox: { ids: [11], re: /(?:^xbox$|\bxbox\b(?!\s*(?:360|one|series))|\bog\s*xbox\b)/i },
+  Dreamcast: { ids: [23], re: /\bdreamcast\b/i },
+  'Sega Saturn': { ids: [32], re: /\bsaturn\b/i },
+  'Sega Genesis': { ids: [29], re: /\bgenesis\b|\bmega\s*drive\b/i },
+  'MS-DOS': { ids: [13], re: /\bdos\b|\bms-dos\b/i },
+};
+
+const MODERN_REMAKE_CONSOLES = new Set([
+  'Nintendo Switch 2',
+  'Nintendo Switch',
+  'Nintendo 3DS',
+  'PlayStation 4',
+  'PlayStation 5',
+  'Wii U',
+  'Xbox 360',
+]);
+
+function scoreMetadataCandidate(queryName, candidate = {}, context = {}) {
+  const qNorm = normalizeGameName(queryName).toLowerCase();
+  const cNorm = normalizeGameName(candidate?.name || '').toLowerCase();
+  if (!qNorm || !cNorm) return { ok: false, score: -999 };
+
+  const altNorms = Array.isArray(candidate?.alternativeNames)
+    ? candidate.alternativeNames.map((a) => normalizeGameName(a).toLowerCase()).filter(Boolean)
+    : [];
+
+  const qTokens = tokenizeTitle(queryName);
+  const cTokens = tokenizeTitle(candidate?.name || '');
+  if (qTokens.length === 0 || cTokens.length === 0) return { ok: false, score: -999 };
+
+  const cSet = new Set(cTokens);
+  const qSet = new Set(qTokens);
+  let matchedInQ = 0;
+  for (const tok of qTokens) {
+    if (cSet.has(tok)) matchedInQ += 1;
+  }
+
+  const exactMain = cNorm === qNorm;
+  const exactAlt = !exactMain && altNorms.includes(qNorm);
+
+  if (!exactMain && !exactAlt && matchedInQ / qTokens.length < 0.6) {
+    return { ok: false, score: -999 };
+  }
+
+  let score = 0;
+  if (exactMain) {
+    score += 100;
+  } else if (exactAlt) {
+    score += 88;
+  } else {
+    const qCov = matchedInQ / qTokens.length;
+    const cCov = matchedInQ / cTokens.length;
+    score += Math.round(qCov * 55 + cCov * 35);
+    const extraTokens = cTokens.filter((t) => !qSet.has(t)).length;
+    if (extraTokens > 1) {
+      score -= Math.min(30, (extraTokens - 1) * 10);
+    }
+  }
+
+  // Penalize fan-made, beta, recomp, mod, or DLC strings not requested in query
+  let unofficialHit = false;
+  const candRaw = `${candidate?.name || ''} ${(candidate?.alternativeNames || []).join(' ')}`;
+  const cUnof = normalizeGameName(candRaw).match(UNOFFICIAL_METADATA_RE);
+  if (cUnof) {
+    const tokenWord = cUnof[1].toLowerCase();
+    const qHasSameWord = normalizeGameName(queryName).toLowerCase().includes(tokenWord);
+    if (!qHasSameWord) {
+      score -= 90;
+      unofficialHit = true;
+    }
+  }
+
+  // IGDB game_type / category preference
+  const gt = typeof candidate?.gameType === 'number'
+    ? candidate.gameType
+    : typeof candidate?.category === 'number'
+      ? candidate.category
+      : null;
+
+  const consoleName = String(context?.consoleName || '').trim();
+  if (gt === 0) {
+    score += 25;
+  } else if (gt === 8 || gt === 9) {
+    score += 25;
+    if (MODERN_REMAKE_CONSOLES.has(consoleName)) score += 10;
+  } else if (gt === 10 || gt === 11) {
+    score += 10;
+  } else if (gt === 4) {
+    score += 5;
+  } else if (gt === 1 || gt === 2 || gt === 3 || gt === 13 || gt === 14) {
+    score -= 45;
+  } else if (gt === 5 || gt === 12) {
+    score -= 90;
+    unofficialHit = true;
+  }
+
+  // Platform / console matching
+  if (consoleName && consoleName !== 'PC Port') {
+    const rule = CONSOLE_PLATFORM_RULES[consoleName];
+    const pIds = Array.isArray(candidate?.platformIds) ? candidate.platformIds : [];
+    const pNames = Array.isArray(candidate?.platforms) ? candidate.platforms.map((p) => String(p || '')) : [];
+    const hasPlatformInfo = pIds.length > 0 || pNames.length > 0;
+
+    if (rule && hasPlatformInfo) {
+      const idHit = rule.ids.some((id) => pIds.includes(id));
+      const strHit = pNames.some((pn) => rule.re.test(pn));
+      if (idHit || strHit) {
+        score += 70;
+      } else {
+        const pcOnly =
+          (pIds.length > 0 && pIds.every((id) => id === 6 || id === 14 || id === 3 || id === 13)) ||
+          (pNames.length > 0 && pNames.every((pn) => /\b(pc|windows|mac|linux|web|browser)\b/i.test(pn)));
+        score -= pcOnly ? 30 : 15;
+      }
+    }
+  }
+
+  // Popularity, cover, and year tie-breakers
+  const popMetric = Math.max(
+    0,
+    (Number(candidate?.ratingCount) || 0) +
+      (Number(candidate?.follows) || 0) +
+      (Number(candidate?.hypes) || 0)
+  );
+  if (popMetric > 0) {
+    score += Math.min(35, Math.round(Math.log10(1 + popMetric) * 11));
+  }
+  if (candidate?.hasCover) score += 8;
+
+  const targetYear = Number(context?.year) || 0;
+  const candYearMatch = String(candidate?.released || '').match(/^(\d{4})/);
+  const candYear = candYearMatch ? Number(candYearMatch[1]) : 0;
+  if (targetYear > 1970 && candYear > 1970 && Math.abs(targetYear - candYear) <= 1) {
+    score += 15;
+  }
+
+  return {
+    ok: score >= 45 && !(unofficialHit && !exactMain),
+    score,
+  };
 }
 
 const ALLOWED_DOWNLOAD_PROTOCOLS = new Set(['http:', 'https:', 'magnet:']);
@@ -1098,7 +1303,18 @@ function extractAiActionProposals(markdownText = '') {
                 localImagePath:
                   typeof parsed.localImagePath === 'string' ? parsed.localImagePath.trim().slice(0, 500) : '',
                 categories: Array.isArray(parsed.categories) ? parsed.categories.slice(0, 16) : [],
-                markers: parsed.markers.slice(0, 1500),
+                markers: parsed.markers.slice(0, 3000),
+                reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 180) : '',
+              });
+            }
+          } else if (parsed.type === 'import_native_map_recipe') {
+            const validated = validateImportRecipe(parsed);
+            if (validated.ok) {
+              proposals.push({
+                ...parsed,
+                ...validated.recipe,
+                type: 'import_native_map_recipe',
+                gameId: typeof parsed.gameId === 'string' ? parsed.gameId.trim() : '',
                 reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 180) : '',
               });
             }
@@ -1453,6 +1669,7 @@ module.exports = {
   cleanGameFolderName,
   inferGameNameFromPath,
   isGoodTitleMatch,
+  scoreMetadataCandidate,
   isAllowedDownloadUri,
   sanitizeDownloadFilename,
   parseCustomCatalogFeed,
@@ -1464,6 +1681,7 @@ module.exports = {
   isRomUpdateOrDlc,
   parseRiotProductSettingsYaml,
   parseLaunchArgs,
+  sanitizeLaunchEnv,
   isAllowedLaunchUri,
   resolveSafeCoverPath,
   parseUrlShortcut,

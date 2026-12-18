@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const fsPromises = fs.promises;
 const path = require('node:path');
 const { isOnlineOrAntiCheatGame } = require('./utils');
 
@@ -231,6 +232,79 @@ function scanInstallDirForAntiCheat(installDir, gamePath = '', { maxDepth = 3, m
   };
 }
 
+async function scanInstallDirForAntiCheatAsync(installDir, gamePath = '', { maxDepth = 3, maxEntries = 600 } = {}) {
+  const rootDir = resolveScanRootDir(installDir, gamePath);
+  const dirKey = rootDir ? rootDir.toLowerCase() : '';
+  const checkedAt = new Date().toISOString();
+
+  if (!rootDir) {
+    return {
+      version: 1,
+      dirKey,
+      detected: false,
+      engines: [],
+      matchedFiles: [],
+      checkedAt,
+    };
+  }
+  try {
+    await fsPromises.access(rootDir);
+  } catch {
+    return {
+      version: 1,
+      dirKey,
+      detected: false,
+      engines: [],
+      matchedFiles: [],
+      checkedAt,
+    };
+  }
+
+  const enginesSet = new Set();
+  const matchedFiles = [];
+  let visited = 0;
+
+  async function walk(dir, depth) {
+    if (depth > maxDepth || visited >= maxEntries) return;
+    let entries;
+    try {
+      entries = await fsPromises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const ent of entries) {
+      if (visited >= maxEntries) break;
+      visited += 1;
+
+      const engine = matchAntiCheatEntryName(ent.name);
+      if (engine) {
+        enginesSet.add(engine);
+        if (matchedFiles.length < 10) {
+          matchedFiles.push(path.relative(rootDir, path.join(dir, ent.name)) || ent.name);
+        }
+      }
+
+      if (ent.isDirectory() && depth < maxDepth) {
+        const lowDir = ent.name.toLowerCase();
+        if (SKIP_SCAN_DIRS.has(lowDir)) continue;
+        await walk(path.join(dir, ent.name), depth + 1);
+      }
+    }
+  }
+
+  await walk(rootDir, 0);
+
+  return {
+    version: 1,
+    dirKey,
+    detected: enginesSet.size > 0,
+    engines: Array.from(enginesSet),
+    matchedFiles,
+    checkedAt,
+  };
+}
+
 function detectAntiCheatNamesInText(text = '') {
   const raw = String(text || '');
   if (!raw) return [];
@@ -371,34 +445,7 @@ function evaluateRuntimeSafetySnapshot(snapshot = null) {
   };
 }
 
-function evaluateGameSafety(game, { liveRuntime = null, forceDiskScan = false } = {}) {
-  if (!game) {
-    return {
-      allowed: false,
-      level: 'blocked_online',
-      reasons: ['Data game tidak valid.'],
-      warnings: [],
-      antiCheatEngines: [],
-      layersChecked: [],
-      checkedAt: new Date().toISOString(),
-      diskSignature: null,
-    };
-  }
-
-  const expectedRoot = resolveScanRootDir(game.installDir, game.path);
-  const expectedDirKey = expectedRoot ? expectedRoot.toLowerCase() : '';
-  const cached = game.safetyCache;
-  const cacheUsable =
-    !forceDiskScan &&
-    cached &&
-    cached.version === 1 &&
-    typeof cached.dirKey === 'string' &&
-    cached.dirKey === expectedDirKey;
-
-  const diskScan = cacheUsable
-    ? cached
-    : scanInstallDirForAntiCheat(game.installDir, game.path);
-
+function buildSafetyVerdictFromDiskScan(game, diskScan, expectedDirKey, liveRuntime) {
   const storeEval = evaluateStoreOnlineSignals(game.metadata);
   const staticEval = evaluateStaticOnlineSignals(game);
   const runtimeEval = liveRuntime ? evaluateRuntimeSafetySnapshot(liveRuntime) : null;
@@ -451,11 +498,75 @@ function evaluateGameSafety(game, { liveRuntime = null, forceDiskScan = false } 
   };
 }
 
+function evaluateGameSafety(game, { liveRuntime = null, forceDiskScan = false } = {}) {
+  if (!game) {
+    return {
+      allowed: false,
+      level: 'blocked_online',
+      reasons: ['Data game tidak valid.'],
+      warnings: [],
+      antiCheatEngines: [],
+      layersChecked: [],
+      checkedAt: new Date().toISOString(),
+      diskSignature: null,
+    };
+  }
+
+  const expectedRoot = resolveScanRootDir(game.installDir, game.path);
+  const expectedDirKey = expectedRoot ? expectedRoot.toLowerCase() : '';
+  const cached = game.safetyCache;
+  const cacheUsable =
+    !forceDiskScan &&
+    cached &&
+    cached.version === 1 &&
+    typeof cached.dirKey === 'string' &&
+    cached.dirKey === expectedDirKey;
+
+  const diskScan = cacheUsable
+    ? cached
+    : scanInstallDirForAntiCheat(game.installDir, game.path);
+
+  return buildSafetyVerdictFromDiskScan(game, diskScan, expectedDirKey, liveRuntime);
+}
+
+async function evaluateGameSafetyAsync(game, { liveRuntime = null, forceDiskScan = false } = {}) {
+  if (!game) {
+    return {
+      allowed: false,
+      level: 'blocked_online',
+      reasons: ['Data game tidak valid.'],
+      warnings: [],
+      antiCheatEngines: [],
+      layersChecked: [],
+      checkedAt: new Date().toISOString(),
+      diskSignature: null,
+    };
+  }
+
+  const expectedRoot = resolveScanRootDir(game.installDir, game.path);
+  const expectedDirKey = expectedRoot ? expectedRoot.toLowerCase() : '';
+  const cached = game.safetyCache;
+  const cacheUsable =
+    !forceDiskScan &&
+    cached &&
+    cached.version === 1 &&
+    typeof cached.dirKey === 'string' &&
+    cached.dirKey === expectedDirKey;
+
+  const diskScan = cacheUsable
+    ? cached
+    : await scanInstallDirForAntiCheatAsync(game.installDir, game.path);
+
+  return buildSafetyVerdictFromDiskScan(game, diskScan, expectedDirKey, liveRuntime);
+}
+
 module.exports = {
   ANTI_CHEAT_PROCESS_LABELS,
   scanInstallDirForAntiCheat,
+  scanInstallDirForAntiCheatAsync,
   evaluateStoreOnlineSignals,
   evaluateStaticOnlineSignals,
   evaluateRuntimeSafetySnapshot,
   evaluateGameSafety,
+  evaluateGameSafetyAsync,
 };

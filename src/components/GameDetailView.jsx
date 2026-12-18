@@ -22,6 +22,7 @@ import {
   VolumeOnIcon,
 } from './Icons.jsx';
 import { GameCover } from './GameCover.jsx';
+import { KineticImpactSparks } from './KineticImpactSparks.jsx';
 import { InteractiveMapPanel } from './InteractiveMapPanel.jsx';
 import { LoreReaderModal } from './LoreReaderModal.jsx';
 import { TrailerBackdrop } from './TrailerBackdrop.jsx';
@@ -63,6 +64,7 @@ export function GameDetailView({
   onRefreshMetadata,
   onDelete,
   onOpenOptimizer,
+  aiEnabled = false,
   onAskAi,
   onAskAiPrompt,
   onOpenMap,
@@ -75,6 +77,7 @@ export function GameDetailView({
   onDismissCrash,
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
+  const [launchSparkSeq, setLaunchSparkSeq] = useState(0);
   const [activeTab, setActiveTab] = useState('overview');
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState(null);
@@ -111,9 +114,11 @@ export function GameDetailView({
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [modsFeedback, setModsFeedback] = useState('');
   const [runtimeStatus, setRuntimeStatus] = useState(null);
+  const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [installingRuntimes, setInstallingRuntimes] = useState(false);
   const [saveBackups, setSaveBackups] = useState([]);
   const detailRootRef = useRef(null);
+  const modsRefreshSeqRef = useRef(0);
 
   const isOnlineGame = game ? isLikelyOnlineGame(game) : false;
   const safetyAllowed = safetyVerdict ? Boolean(safetyVerdict.allowed) : !isOnlineGame;
@@ -133,17 +138,33 @@ export function GameDetailView({
 
   const refreshModsAndPortData = useCallback(async () => {
     if (!game?.installDir) return;
-    const [mf, vers, mods, rts, bks] = await Promise.all([
-      window.api.getDecompPortManifest?.(game.installDir),
-      window.api.listDecompVersions?.(game.installDir),
-      window.api.listGameMods?.({ installDir: game.installDir }),
-      window.api.checkGameRuntimes?.(game.installDir),
-      window.api.listSaveBackups?.(game.installDir),
+    const seq = ++modsRefreshSeqRef.current;
+    const installDir = game.installDir;
+
+    setRuntimeLoading(true);
+    window.api.checkGameRuntimes?.(installDir)
+      .then((rts) => {
+        if (modsRefreshSeqRef.current === seq) {
+          setRuntimeStatus(rts || null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (modsRefreshSeqRef.current === seq) {
+          setRuntimeLoading(false);
+        }
+      });
+
+    const [mf, vers, mods, bks] = await Promise.all([
+      window.api.getDecompPortManifest?.(installDir),
+      window.api.listDecompVersions?.(installDir),
+      window.api.listGameMods?.({ installDir }),
+      window.api.listSaveBackups?.(installDir),
     ]);
+    if (modsRefreshSeqRef.current !== seq) return;
     setPortManifest(mf || null);
     setPortVersions(Array.isArray(vers) ? vers : []);
     setInstalledMods(Array.isArray(mods) ? mods : []);
-    setRuntimeStatus(rts || null);
     setSaveBackups(Array.isArray(bks) ? bks : []);
   }, [game?.installDir]);
 
@@ -466,7 +487,7 @@ export function GameDetailView({
             secondaryRgb={ambientPalette?.secondary}
             themePreset={themePreset}
             pulseKey={game.id}
-            paused={isRunning || anyGameRunning || isSuspended}
+            paused={isRunning || anyGameRunning || isSuspended || videoState.playing}
           />
           <div className="unr-bayer-dither absolute inset-0" />
           {themePreset === 'cyber-deck' && <div className="cyber-grid-overlay absolute inset-0" />}
@@ -490,14 +511,14 @@ export function GameDetailView({
             onClick={onBack}
             aria-label="Kembali"
             title="Kembali (ESC)"
-            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center bg-[#071801]/75 backdrop-blur-md border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-white hover:border-[#D8FF3D] hover:text-[#D8FF3D] transition"
+            className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center bg-[#071801]/90 border border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-white hover:border-[#D8FF3D] hover:text-[#D8FF3D] transition"
           >
             <ChevronLeftIcon className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2">
             {trailerUrl && autoPlayTrailers && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full bg-[#071801]/75 backdrop-blur-md border border-[#D8FF3D]/45">
+              <div className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full bg-[#071801]/90 border border-[#D8FF3D]/45">
                 {videoState.playing && (
                   <span className="inline-flex items-center gap-1.5 unr-kicker text-[7px] text-[#D8FF3D] px-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
@@ -521,7 +542,7 @@ export function GameDetailView({
               </div>
             )}
 
-            <span className={`px-2.5 py-1 rounded-[7px] unr-kicker text-[7.5px] uppercase backdrop-blur-md border ${sourceBadgeClasses(game.source)}`}>
+            <span className={`px-2.5 py-1 rounded-[7px] unr-kicker text-[7.5px] uppercase bg-[rgba(var(--theme-bg-rgb),0.88)] border ${sourceBadgeClasses(game.source)}`}>
               {sourceDisplayName(game.source)}
             </span>
           </div>
@@ -533,7 +554,6 @@ export function GameDetailView({
         <div className="flex flex-col md:flex-row gap-7 items-end md:items-start">
           {/* Floating Poster with Lime Dual Signature Border */}
           <motion.div
-            layoutId={`poster-${game.id}`}
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
@@ -580,39 +600,47 @@ export function GameDetailView({
 
             {/* Clean 3-CTA Primary Dock + Tactical Overflow */}
             <div className="flex flex-wrap items-center gap-2.5 mb-5">
-              <button
-                data-nav-item="true"
-                data-detail-primary="true"
-                onClick={() => onLaunch(game.id)}
-                disabled={isRunning}
-                className={`inline-flex items-center gap-2 px-5 h-9 rounded-[9px] font-extrabold text-[13px] transition ${
-                  isRunning
-                    ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55 cursor-default'
-                    : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
-                }`}
-              >
-                <PlayIcon className="w-4 h-4" />
-                {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
-              </button>
+              <div className="relative inline-flex">
+                <KineticImpactSparks fireKey={launchSparkSeq} />
+                <button
+                  data-nav-item="true"
+                  data-detail-primary="true"
+                  onClick={() => {
+                    setLaunchSparkSeq((n) => n + 1);
+                    onLaunch(game.id);
+                  }}
+                  disabled={isRunning}
+                  className={`relative z-10 inline-flex items-center gap-2 px-5 h-9 rounded-[9px] font-extrabold text-[13px] transition ${
+                    isRunning
+                      ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55 cursor-default'
+                      : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
+                  }`}
+                >
+                  <PlayIcon className="w-4 h-4" />
+                  {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
+                </button>
+              </div>
 
               {safetyAllowed && (
                 <>
+                  {aiEnabled && (
                   <button
                     data-nav-item="true"
                     onClick={() => onAskAi?.(game)}
-                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/28 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/42 transition"
+                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#884CFA]/32 border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/42 transition"
                   >
                     <SparklesIcon className="w-4 h-4 text-[#D7C2FF]" />
                     AI Companion
                   </button>
+                  )}
 
                   <button
                     data-nav-item="true"
                     onClick={() => onOpenOptimizer?.(game)}
-                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition"
+                    className="inline-flex items-center gap-2 px-4 h-9 rounded-[9px] bg-[#12340A]/90 border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition"
                   >
                     <CpuIcon className="w-4 h-4 text-[#D8FF3D]" />
-                    Smart Optimizer
+                    {aiEnabled ? 'Smart Optimizer' : 'Config & Backup'}
                   </button>
                 </>
               )}
@@ -802,7 +830,7 @@ export function GameDetailView({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="unr-kicker text-[8px] text-rose-300">// AI CRASH DOCTOR</span>
+                      <span className="unr-kicker text-[8px] text-rose-300">{aiEnabled ? '// AI CRASH DOCTOR' : '// CRASH DOCTOR'}</span>
                       {activeCrashReport.logFileName && (
                         <span className="px-2 py-0.5 rounded bg-black/40 border border-white/10 font-mono text-[10px] text-[#DCEBD2]">
                           {activeCrashReport.logFileName}
@@ -831,6 +859,7 @@ export function GameDetailView({
                           : `Pasang ${activeCrashReport.missingRuntimes.length} Runtime Kurang`}
                       </button>
                     )}
+                    {aiEnabled && (
                     <button
                       data-nav-item="true"
                       type="button"
@@ -840,6 +869,7 @@ export function GameDetailView({
                       <SparklesIcon className="w-3.5 h-3.5" />
                       <span>Diagnosa dengan AI</span>
                     </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -951,6 +981,7 @@ export function GameDetailView({
           <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-5 items-start">
             <div className="space-y-4 min-w-0">
               {/* "Previously On..." Auto-Recap Card */}
+              {(aiEnabled || recapData) && (
               <div className="rounded-[10px] bg-[#0D2405]/75 border border-[#884CFA]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -976,6 +1007,7 @@ export function GameDetailView({
                         </span>
                       ))}
                   </div>
+                  {aiEnabled && (
                   <button
                     data-nav-item="true"
                     type="button"
@@ -1001,6 +1033,7 @@ export function GameDetailView({
                     <SparklesIcon className={`w-3 h-3 text-[#D8FF3D] ${recapLoading ? 'animate-spin' : ''}`} />
                     <span>{recapLoading ? 'Menyusun...' : recapData ? 'Perbarui Rekap' : 'Buat Rekap Anti-Spoiler'}</span>
                   </button>
+                  )}
                 </div>
 
                 {recapError && (
@@ -1026,16 +1059,20 @@ export function GameDetailView({
                   </p>
                 )}
               </div>
+              )}
 
               {/* Lore Codex Archive */}
+              {(aiEnabled || loreEntries.length > 0) && (
               <div className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="unr-kicker text-[8px] text-[#D8FF3D]">
                     // LORE CODEX &amp; ARSIP BACAAN ({loreEntries.length})
                   </span>
+                  {aiEnabled && (
                   <span className="text-[10.5px] text-[#DCEBD2]/60">
                     Shortcut in-game: <code className="text-[#D8FF3D] font-semibold">Ctrl+Shift+B</code>
                   </span>
+                  )}
                 </div>
                 {loreEntries.length === 0 ? (
                   <p className="text-[11.5px] text-[#DCEBD2]/65 leading-relaxed">
@@ -1075,6 +1112,7 @@ export function GameDetailView({
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             {/* Right Column: Per-Game Quick Notes + QR Phone Handoff */}
@@ -1196,7 +1234,9 @@ export function GameDetailView({
                     <div className="min-w-0 space-y-1.5">
                       <div className="text-xs font-bold text-white">Scan untuk buka Lore di HP</div>
                       <p className="text-[11px] text-[#DCEBD2]/70 leading-relaxed">
-                        Langsung membuka arsip buku, catatan, &amp; AI companion game ini lewat Wi-Fi lokal.
+                        {aiEnabled
+                          ? 'Langsung membuka arsip buku, catatan, & AI companion game ini lewat Wi-Fi lokal.'
+                          : 'Langsung membuka arsip buku, catatan, & peta game ini lewat Wi-Fi lokal.'}
                       </p>
                       <div className="text-[10px] font-mono text-[#D8FF3D]/80 truncate">
                         {mobileStatus.recommendedUrl}
@@ -1370,6 +1410,8 @@ export function GameDetailView({
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
+                    {aiEnabled && (
+                    <>
                     <button
                       data-nav-item="true"
                       type="button"
@@ -1445,6 +1487,8 @@ export function GameDetailView({
                       <SparklesIcon className="w-3 h-3" />
                       <span>{analysisProgress ? 'Analisa...' : 'Analisis AI'}</span>
                     </button>
+                    </>
+                    )}
                     <button
                       data-nav-item="true"
                       type="button"
@@ -1562,7 +1606,7 @@ export function GameDetailView({
                   <div className="text-[11px] text-[#DCEBD2]/70">
                     {liveStateLoading
                       ? 'Membaca data progress terbaru...'
-                      : liveState?.error || 'Belum ada save/state terbaca. Klik "Analisis AI" untuk analisa otomatis.'}
+                      : liveState?.error || (aiEnabled ? 'Belum ada save/state terbaca. Klik "Analisis AI" untuk analisa otomatis.' : 'Belum ada save/state terbaca untuk game ini.')}
                   </div>
                 )}
               </div>
@@ -1848,8 +1892,15 @@ export function GameDetailView({
 
               {/* Windows Runtimes */}
               <div className="rounded-[10px] bg-[#0D2405]/75 border border-white/10 p-4 space-y-2.5">
-                <div className="unr-tech text-[12px] text-white">KOMPONEN WINDOWS</div>
-                {!runtimeStatus ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="unr-tech text-[12px] text-white">KOMPONEN WINDOWS</div>
+                  {runtimeLoading && runtimeStatus && (
+                    <span className="text-[10px] text-[#DCEBD2]/55">Memeriksa ulang...</span>
+                  )}
+                </div>
+                {runtimeLoading && !runtimeStatus ? (
+                  <div className="text-[11px] text-[#DCEBD2]/55">Memeriksa runtime...</div>
+                ) : !runtimeStatus ? (
                   <div className="text-[11px] text-[#DCEBD2]/55">Memeriksa runtime...</div>
                 ) : runtimeStatus.missing?.length === 0 ? (
                   <div className="text-xs text-emerald-300">Semua komponen runtime yang dibutuhkan sudah terpasang.</div>
@@ -2007,7 +2058,7 @@ export function GameDetailView({
               gameId={game.id}
               gameName={game.name}
               onClose={() => setMapModalOpen(false)}
-              onAskAiFindMap={(name, intent, targetUrl) => {
+              onAskAiFindMap={aiEnabled ? (name, intent, targetUrl) => {
                 setMapModalOpen(false);
                 onAskAiPrompt?.(
                   intent === 'import_web' && targetUrl
@@ -2016,7 +2067,7 @@ export function GameDetailView({
                       ? `Carikan peta web open-source untuk game "${name}" lalu inspeksi endpoint JSON/tile-nya dengan tool inspect_web_map dan susun gc-action import_native_map_recipe; atau jika tidak ada peta web open-source, scan folder instalasi/save game "${name}" menggunakan scan_game_files / read_file untuk merakit gc-action save_native_map_pack.`
                       : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                 );
-              }}
+              } : undefined}
             />
           </div>
         </div>

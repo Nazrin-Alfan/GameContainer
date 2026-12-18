@@ -1,7 +1,22 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, safeStorage } = require('electron');
 const { migrateGameEntry } = require('./utils');
+
+function resolveUserDataDir(userDataDir = '') {
+  if (userDataDir && typeof userDataDir === 'string') {
+    return userDataDir;
+  }
+  const { app } = require('electron');
+  return app.getPath('userData');
+}
+
+function getSafeStorage() {
+  try {
+    return require('electron').safeStorage || null;
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_SETTINGS = {
   rawgApiKey: '',
@@ -10,6 +25,7 @@ const DEFAULT_SETTINGS = {
   steamGridDbApiKey: '',
   googleApiKey: '',
   googleCx: '',
+  aiEnabled: false,
   aiProvider: 'gemini',
   aiProtocol: 'gemini',
   aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -29,6 +45,7 @@ const DEFAULT_SETTINGS = {
   uiSounds: true,
   autoPlayTrailers: true,
   launchOnStartup: true,
+  autoCheckUpdates: true,
   runInBackground: true,
   controllerHomeWake: true,
   openBigPictureOnHome: true,
@@ -42,16 +59,24 @@ const DEFAULT_SETTINGS = {
     clock: false,
     media: false,
     notes: false,
+    minimap: false,
   },
   gameBarHudOpacity: 85,
   gameBarHudClickThrough: true,
   gameBarHudPosition: 'top-left',
-  themePreset: 'obsidian-ps5',
+  gameBarHudLayout: {},
+  themePreset: 'unrendered',
   ambientSoundscape: true,
   gamepadHaptics: true,
   attractModeMinutes: 2,
   defaultScanFolder: '',
   defaultDownloadFolder: '',
+  decompInstallFolder: '',
+  decompCatalogUrl: '',
+  romLibraryFolders: [],
+  sharedKeys: {},
+  githubToken: '',
+  githubTokenEnc: '',
   steamPath: '',
   emulators: [],
   mobileCompanionEnabled: false,
@@ -59,20 +84,20 @@ const DEFAULT_SETTINGS = {
   mobileCompanionInterfaceIp: '',
 };
 
-function getGamesFilePath() {
-  return path.join(app.getPath('userData'), 'game-list.json');
+function getGamesFilePath(userDataDir = '') {
+  return path.join(resolveUserDataDir(userDataDir), 'game-list.json');
 }
 
-function getSettingsFilePath() {
-  return path.join(app.getPath('userData'), 'settings.json');
+function getSettingsFilePath(userDataDir = '') {
+  return path.join(resolveUserDataDir(userDataDir), 'settings.json');
 }
 
-function getDownloadsFilePath() {
-  return path.join(app.getPath('userData'), 'downloads.json');
+function getDownloadsFilePath(userDataDir = '') {
+  return path.join(resolveUserDataDir(userDataDir), 'downloads.json');
 }
 
-function getCustomSourcesFilePath() {
-  return path.join(app.getPath('userData'), 'custom-sources.json');
+function getCustomSourcesFilePath(userDataDir = '') {
+  return path.join(resolveUserDataDir(userDataDir), 'custom-sources.json');
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -88,14 +113,37 @@ function writeJsonAtomic(filePath, data) {
   }
 }
 
+let gamesCache = null;
+
 function loadGames() {
   const filePath = getGamesFilePath();
   try {
-    if (!fs.existsSync(filePath)) return [];
+    let stat;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      gamesCache = null;
+      return [];
+    }
+    if (
+      gamesCache &&
+      gamesCache.filePath === filePath &&
+      gamesCache.mtimeMs === stat.mtimeMs &&
+      gamesCache.size === stat.size
+    ) {
+      return gamesCache.value.map((g) => ({ ...g }));
+    }
     const rawText = fs.readFileSync(filePath, 'utf-8');
     const parsed = JSON.parse(rawText);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(migrateGameEntry);
+    const normalized = parsed.map(migrateGameEntry);
+    gamesCache = {
+      filePath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      value: normalized,
+    };
+    return normalized.map((g) => ({ ...g }));
   } catch (err) {
     console.error('Gagal membaca game-list.json:', err);
     return [];
@@ -103,14 +151,27 @@ function loadGames() {
 }
 
 function saveGames(games) {
+  const filePath = getGamesFilePath();
   const normalized = (Array.isArray(games) ? games : []).map(migrateGameEntry);
-  writeJsonAtomic(getGamesFilePath(), normalized);
+  writeJsonAtomic(filePath, normalized);
+  try {
+    const stat = fs.statSync(filePath);
+    gamesCache = {
+      filePath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      value: normalized,
+    };
+  } catch {
+    gamesCache = null;
+  }
   return normalized;
 }
 
 function decryptAiKey(encBase64) {
   if (!encBase64 || typeof encBase64 !== 'string') return '';
   try {
+    const safeStorage = getSafeStorage();
     if (safeStorage?.isEncryptionAvailable?.()) {
       return safeStorage.decryptString(Buffer.from(encBase64, 'base64'));
     }
@@ -123,6 +184,7 @@ function decryptAiKey(encBase64) {
 function encryptAiKey(plainKey) {
   if (!plainKey || typeof plainKey !== 'string') return '';
   try {
+    const safeStorage = getSafeStorage();
     if (safeStorage?.isEncryptionAvailable?.()) {
       return safeStorage.encryptString(plainKey).toString('base64');
     }
@@ -132,24 +194,57 @@ function encryptAiKey(plainKey) {
   return '';
 }
 
-function loadSettings() {
-  const filePath = getSettingsFilePath();
+let settingsCache = null;
+
+function loadSettings(userDataDir = '') {
+  const filePath = getSettingsFilePath(userDataDir);
   try {
-    if (!fs.existsSync(filePath)) return { ...DEFAULT_SETTINGS };
+    const stat = fs.statSync(filePath);
+    if (
+      settingsCache &&
+      settingsCache.filePath === filePath &&
+      settingsCache.mtimeMs === stat.mtimeMs &&
+      settingsCache.size === stat.size
+    ) {
+      return { ...settingsCache.value };
+    }
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     const merged = { ...DEFAULT_SETTINGS, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
     if (!merged.aiApiKey && merged.aiApiKeyEnc) {
       merged.aiApiKey = decryptAiKey(merged.aiApiKeyEnc);
     }
-    return merged;
+    if (!merged.githubToken && merged.githubTokenEnc) {
+      merged.githubToken = decryptAiKey(merged.githubTokenEnc);
+    }
+    // Preserve AI enabled state for existing users who already configured a provider before aiEnabled existed
+    if (parsed && typeof parsed === 'object' && typeof parsed.aiEnabled !== 'boolean') {
+      merged.aiEnabled = Boolean(
+        merged.aiApiKey ||
+          merged.aiApiKeyEnc ||
+          merged.aiProtocol === 'ollama' ||
+          merged.aiProtocol === 'acp'
+      );
+    } else {
+      merged.aiEnabled = Boolean(merged.aiEnabled);
+    }
+    settingsCache = {
+      filePath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      value: merged,
+    };
+    return { ...merged };
   } catch (err) {
-    console.error('Gagal membaca settings.json:', err);
+    settingsCache = null;
+    if (err?.code !== 'ENOENT') {
+      console.error('Gagal membaca settings.json:', err);
+    }
     return { ...DEFAULT_SETTINGS };
   }
 }
 
-function saveSettings(partialOrFull) {
-  const current = loadSettings();
+function saveSettings(partialOrFull, userDataDir = '') {
+  const current = loadSettings(userDataDir);
   const next = {
     ...current,
     ...(partialOrFull && typeof partialOrFull === 'object' ? partialOrFull : {}),
@@ -161,6 +256,7 @@ function saveSettings(partialOrFull) {
   next.uiSounds = next.uiSounds !== false;
   next.autoPlayTrailers = next.autoPlayTrailers !== false;
   next.launchOnStartup = next.launchOnStartup !== false;
+  next.autoCheckUpdates = next.autoCheckUpdates !== false;
   next.runInBackground = next.runInBackground !== false;
   next.controllerHomeWake = next.controllerHomeWake !== false;
   next.openBigPictureOnHome = next.openBigPictureOnHome !== false;
@@ -180,6 +276,7 @@ function saveSettings(partialOrFull) {
     clock: Boolean(rawPins.clock),
     media: Boolean(rawPins.media),
     notes: Boolean(rawPins.notes),
+    minimap: Boolean(rawPins.minimap),
   };
   const rawOpacity = Number(next.gameBarHudOpacity);
   next.gameBarHudOpacity = Number.isFinite(rawOpacity)
@@ -189,8 +286,27 @@ function saveSettings(partialOrFull) {
   if (!['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(next.gameBarHudPosition)) {
     next.gameBarHudPosition = 'top-left';
   }
-  if (!['obsidian-ps5', 'cyber-deck', 'frosted-glass'].includes(next.themePreset)) {
-    next.themePreset = 'obsidian-ps5';
+  const allowedHudIds = ['status', 'waypoint', 'performance', 'clock', 'media', 'notes', 'minimap'];
+  const rawLayout =
+    next.gameBarHudLayout && typeof next.gameBarHudLayout === 'object' && !Array.isArray(next.gameBarHudLayout)
+      ? next.gameBarHudLayout
+      : {};
+  const sanitizedLayout = {};
+  for (const id of allowedHudIds) {
+    const entry = rawLayout[id];
+    if (!entry || typeof entry !== 'object') continue;
+    const x = Number(entry.x);
+    const y = Number(entry.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    sanitizedLayout[id] = {
+      x: Math.round(x),
+      y: Math.round(y),
+      locked: entry.locked !== false,
+    };
+  }
+  next.gameBarHudLayout = sanitizedLayout;
+  if (!['unrendered', 'cinema-vault', 'obsidian-ps5', 'cyber-deck', 'frosted-glass'].includes(next.themePreset)) {
+    next.themePreset = 'unrendered';
   }
   next.ambientSoundscape = next.ambientSoundscape !== false;
   next.gamepadHaptics = next.gamepadHaptics !== false;
@@ -208,6 +324,7 @@ function saveSettings(partialOrFull) {
           extensions: String(e.extensions || '.iso,.chd,.nsp,.xci,.rvz'),
         }))
     : [];
+  next.aiEnabled = Boolean(next.aiEnabled);
   next.aiProvider = String(next.aiProvider || 'gemini').trim() || 'gemini';
   if (!['gemini', 'openai', 'anthropic', 'ollama', 'acp'].includes(next.aiProtocol)) {
     next.aiProtocol = 'openai';
@@ -217,7 +334,7 @@ function saveSettings(partialOrFull) {
   next.aiCustomHeaders = String(next.aiCustomHeaders || '').trim();
   next.aiAcpCommand = String(next.aiAcpCommand || 'agy').trim() || 'agy';
   next.aiAcpArgs = String(next.aiAcpArgs ?? 'acp').trim();
-  if (!['ask', 'read-only', 'reject-all'].includes(next.aiAcpPermissionMode)) {
+  if (!['ask', 'read-only', 'auto-allow', 'reject-all'].includes(next.aiAcpPermissionMode)) {
     next.aiAcpPermissionMode = 'ask';
   }
   next.aiSpoilerFree = next.aiSpoilerFree !== false;
@@ -230,8 +347,14 @@ function saveSettings(partialOrFull) {
   next.mobileCompanionPort =
     Number.isInteger(rawMobilePort) && rawMobilePort >= 1024 && rawMobilePort <= 65535 ? rawMobilePort : 47821;
   next.mobileCompanionInterfaceIp = String(next.mobileCompanionInterfaceIp || '').trim();
+  next.decompInstallFolder = String(next.decompInstallFolder || '').trim();
+  next.decompCatalogUrl = String(next.decompCatalogUrl || '').trim();
+  next.romLibraryFolders = Array.isArray(next.romLibraryFolders)
+    ? Array.from(new Set(next.romLibraryFolders.map((f) => String(f || '').trim()).filter(Boolean)))
+    : [];
 
   const plainAiKey = String(next.aiApiKey || '').trim();
+  const plainGithubToken = String(next.githubToken || '').trim();
   const toPersist = { ...next };
   if (plainAiKey) {
     const encrypted = encryptAiKey(plainAiKey);
@@ -251,7 +374,27 @@ function saveSettings(partialOrFull) {
     next.aiApiKey = '';
   }
 
-  writeJsonAtomic(getSettingsFilePath(), toPersist);
+  if (plainGithubToken) {
+    const encryptedGh = encryptAiKey(plainGithubToken);
+    if (encryptedGh) {
+      toPersist.githubTokenEnc = encryptedGh;
+      toPersist.githubToken = '';
+      next.githubTokenEnc = encryptedGh;
+      next.githubToken = plainGithubToken;
+    } else {
+      toPersist.githubTokenEnc = '';
+      toPersist.githubToken = plainGithubToken;
+    }
+  } else {
+    toPersist.githubTokenEnc = '';
+    toPersist.githubToken = '';
+    next.githubTokenEnc = '';
+    next.githubToken = '';
+  }
+
+  const settingsPath = getSettingsFilePath(userDataDir);
+  writeJsonAtomic(settingsPath, toPersist);
+  settingsCache = null;
   return next;
 }
 
@@ -291,6 +434,8 @@ function saveCustomSources(list) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  resolveUserDataDir,
+  writeJsonAtomic,
   loadGames,
   saveGames,
   loadSettings,

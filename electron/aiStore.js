@@ -33,6 +33,7 @@ function saveAiChat(gameId, messages = []) {
       role: m.role === 'assistant' ? 'assistant' : 'user',
       content: String(m.content || ''),
       proposals: Array.isArray(m.proposals) ? m.proposals : [],
+      ...(m.loreEntry && typeof m.loreEntry === 'object' ? { loreEntry: m.loreEntry } : {}),
       hasScreenCapture: Boolean(m.hasScreenCapture),
       createdAt: m.createdAt || new Date().toISOString(),
     }));

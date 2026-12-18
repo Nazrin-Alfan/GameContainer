@@ -9,7 +9,8 @@
     "build": "vite build",
     "start": "electron .",
     "test": "node --test test/*.test.mjs",
-    "dist": "vite build && electron-builder"
+    "dist": "vite build && electron-builder",
+    "release": "vite build && electron-builder --win --publish always"
   },
   "keywords": [
     "game-launcher",
@@ -19,11 +20,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "electron-updater": "^6.8.11",
     "framer-motion": "^15.0.1",
     "hls.js": "^1.7.4",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.13",
@@ -37,6 +41,13 @@
     "appId": "com.unrendered.launcher",
     "productName": "UNRENDERED LAUNCHER",
     "afterPack": "scripts/after-pack-icon.cjs",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Nazrin-Alfan",
+        "repo": "GameContainer"
+      }
+    ],
     "directories": {
       "output": "release"
     },
@@ -48,7 +59,8 @@
     ],
     "asarUnpack": [
       "electron/gamepad-home-watcher.ps1",
-      "electron/gamebar-helper.ps1"
+      "electron/gamebar-helper.ps1",
+      "node_modules/7zip-bin/**/*"
     ],
     "win": {
       "icon": "assets/icon.ico",

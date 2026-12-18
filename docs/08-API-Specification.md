@@ -191,3 +191,23 @@ Diekstrak oleh `extractAiActionProposals()` dan dirender sebagai tombol konfirma
 {"type": "patch_config", "gameId": "<uuid>", "filePath": "<exact path>", "reason": "...", "changes": [{"section": "ScalabilityGroups", "key": "sg.ShadowQuality", "value": "2"}]}
 {"type": "recommend_games", "reason": "...", "gameIds": ["<uuid1>", "<uuid2>"]}
 ```
+
+
+---
+
+## 6. Decomp & Recomp Hub, ROM Indexer, Mod Manager & Runtime APIs
+
+| Domain | IPC Channel (`ipcMain.handle`) | Method `window.api` | Ringkasan Payload & Output |
+| :--- | :--- | :--- | :--- |
+| **Katalog Port** | `decomp:getCatalog`, `decomp:refreshCatalog`, `decomp:inspectRepo` | `getDecompCatalog`, `refreshDecompCatalog`, `inspectDecompRepo` | Mengambil katalog hybrid (`github-feed` / fallback live komunitas / cache lokal) + hasil pencocokan `romMatches`. |
+| **AI & Heuristic Planner** | `decomp:analyzeRepo` | `analyzeDecompRepo` | Mengambil snapshot forge (GitHub/GitLab/Codeberg), menyusun setup plan heuristik/AI tervalidasi, dan *auto-match* ROM lokal. |
+| **Setup & Rollback** | `decomp:installPort`, `decomp:cancelInstall`, `decomp:checkUpdates`, `decomp:listVersions`, `decomp:rollbackVersion`, `decomp:getManifest` | `installDecompPort`, `cancelDecompInstall`, `checkDecompUpdates`, `listDecompVersions`, `rollbackDecompVersion`, `getDecompPortManifest` | Pipeline download -> SHA-256 -> ekstrak arsip (`7zip-bin`) -> salin ROM legal -> tulis `unrendered-port.json` -> daftarkan ke Library (`source: 'recomp'`). |
+| **Importer Decomp Buddy** | `library:importDecompBuddy` | `importDecompBuddy` | Membaca instalasi Decomp Buddy lokal (`decomp-buddy.json`) secara *read-only* dan mendaftarkan ke Library tanpa duplikasi. |
+| **ROM Verifier & Indexer** | `rom:getStatus`, `rom:setFolders`, `rom:scan`, `rom:cancelScan`, `rom:verifyFile`, `rom:pickFile` | `getRomIndexStatus`, `setRomFolders`, `scanRomLibrary`, `cancelRomScan`, `verifyRomFile`, `pickRomFile` | Pemindaian inkremental folder ROM (`size` + `mtimeMs`), identifikasi header N64/GBA/NDS/NES/GC/Wii/PS1, dan hashing streaming SHA1/CRC32. |
+| **Mod & Texture Manager** | `mods:list`, `mods:toggle`, `mods:reorder`, `mods:checkConflicts`, `mods:browseRemote`, `mods:installRemote`, `mods:addLocal` | `listGameMods`, `toggleGameMod`, `reorderGameMods`, `checkModConflicts`, `browseRemoteMods`, `installRemoteMod`, `addLocalGameMod` | Manajemen mod lokal (aktif/nonaktif, prefix prioritas `001_`, deteksi konflik internal arsip) & jelajah/pasang dari GameBanana dan Thunderstore. |
+| **Windows Runtimes & Saves** | `runtimes:checkGame`, `runtimes:install`, `saves:listBackups`, `saves:createBackup`, `saves:restoreBackup` | `checkGameRuntimes`, `installWindowsRuntimes`, `listSaveBackups`, `createSaveBackup`, `restoreSaveBackup` | Deteksi DLL import (VC++, DirectX, .NET 8), installer resmi Microsoft, serta backup & restore save `.zip` di `Saves Backup/`. |
+
+### Event Channels (`webContents.send`)
+- `decomp-setup-progress` (`window.api.onDecompSetupProgress`) — progress download, verifikasi SHA-256, ekstraksi, dan registrasi port.
+- `rom-scan-progress` (`window.api.onRomScanProgress`) — progress indeks koleksi ROM.
+- `mods-install-progress` (`window.api.onModsInstallProgress`) — progress unduhan mod remote.

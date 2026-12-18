@@ -1,9 +1,14 @@
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn, execFileSync, execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseLaunchArgs } = require('./utils');
+
+const execFileAsync = promisify(execFile);
+const ACP_CMD_CACHE_TTL_MS = 5 * 60 * 1000;
+const resolvedAcpCommandCache = new Map();
 
 const READ_SAFE_TOOL_KINDS = new Set(['read', 'search', 'fetch', 'think']);
 const READ_SAFE_OTHER_DENY_RE =
@@ -38,18 +43,48 @@ function isReadSafeToolCall(toolCall = {}) {
   return READ_SAFE_OTHER_ALLOW_RE.test(label);
 }
 
+function resolveAcpWinFallbacks(cmd) {
+  if (cmd.toLowerCase() !== 'agy') return null;
+  const winFallbacks = [
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : '',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Antigravity', 'bin', 'agy.cmd') : '',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'bin', 'agy.cmd') : '',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'antigravity', 'bin', 'agy.exe') : '',
+    process.env.USERPROFILE ? path.join(process.env.USERPROFILE, '.local', 'bin', 'agy.exe') : '',
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'npm', 'agy.cmd') : '',
+  ].filter(Boolean);
+  for (const candidate of winFallbacks) {
+    if (fs.existsSync(candidate)) {
+      return {
+        command: candidate,
+        isBatch: /\.(cmd|bat)$/i.test(candidate),
+        found: true,
+      };
+    }
+  }
+  return null;
+}
+
 function resolveAcpCommand(rawCommand = 'agy') {
   const cmd = String(rawCommand || 'agy').trim() || 'agy';
+  const cacheKey = `${process.platform}|${cmd.toLowerCase()}`;
+  const cached = resolvedAcpCommandCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { ...cached.value };
+  }
+
   const hasPathSep = cmd.includes('/') || cmd.includes('\\');
 
   if (hasPathSep) {
     const resolved = path.resolve(cmd);
     const exists = fs.existsSync(resolved);
-    return {
+    const res = {
       command: exists ? resolved : cmd,
       isBatch: /\.(cmd|bat)$/i.test(resolved),
       found: exists,
     };
+    if (exists) resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+    return res;
   }
 
   if (process.platform === 'win32') {
@@ -68,34 +103,22 @@ function resolveAcpCommand(rawCommand = 'agy') {
           candidates.find((c) => /\.exe$/i.test(c)) ||
           candidates.find((c) => /\.(cmd|bat)$/i.test(c)) ||
           candidates[0];
-        return {
+        const res = {
           command: preferred,
           isBatch: /\.(cmd|bat)$/i.test(preferred),
           found: true,
         };
+        resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+        return res;
       }
     } catch {
       // Fall through to standard Windows install locations
     }
 
-    if (cmd.toLowerCase() === 'agy') {
-      const winFallbacks = [
-        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : '',
-        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Antigravity', 'bin', 'agy.cmd') : '',
-        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'bin', 'agy.cmd') : '',
-        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'antigravity', 'bin', 'agy.exe') : '',
-        process.env.USERPROFILE ? path.join(process.env.USERPROFILE, '.local', 'bin', 'agy.exe') : '',
-        process.env.APPDATA ? path.join(process.env.APPDATA, 'npm', 'agy.cmd') : '',
-      ].filter(Boolean);
-      for (const candidate of winFallbacks) {
-        if (fs.existsSync(candidate)) {
-          return {
-            command: candidate,
-            isBatch: /\.(cmd|bat)$/i.test(candidate),
-            found: true,
-          };
-        }
-      }
+    const fallback = resolveAcpWinFallbacks(cmd);
+    if (fallback) {
+      resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: fallback });
+      return fallback;
     }
 
     return {
@@ -115,7 +138,92 @@ function resolveAcpCommand(rawCommand = 'agy') {
       .map((line) => line.trim())
       .find(Boolean);
     if (first) {
-      return { command: first, isBatch: false, found: true };
+      const res = { command: first, isBatch: false, found: true };
+      resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+      return res;
+    }
+  } catch {
+    // ignore lookup error
+  }
+
+  return { command: cmd, isBatch: false, found: false };
+}
+
+async function resolveAcpCommandAsync(rawCommand = 'agy') {
+  const cmd = String(rawCommand || 'agy').trim() || 'agy';
+  const cacheKey = `${process.platform}|${cmd.toLowerCase()}`;
+  const cached = resolvedAcpCommandCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { ...cached.value };
+  }
+
+  const hasPathSep = cmd.includes('/') || cmd.includes('\\');
+  if (hasPathSep) {
+    const resolved = path.resolve(cmd);
+    const exists = fs.existsSync(resolved);
+    const res = {
+      command: exists ? resolved : cmd,
+      isBatch: /\.(cmd|bat)$/i.test(resolved),
+      found: exists,
+    };
+    if (exists) resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+    return res;
+  }
+
+  if (process.platform === 'win32') {
+    try {
+      const { stdout } = await execFileAsync('where.exe', [cmd], {
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 3000,
+      });
+      const candidates = String(stdout || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && fs.existsSync(line));
+      if (candidates.length > 0) {
+        const preferred =
+          candidates.find((c) => /\.exe$/i.test(c)) ||
+          candidates.find((c) => /\.(cmd|bat)$/i.test(c)) ||
+          candidates[0];
+        const res = {
+          command: preferred,
+          isBatch: /\.(cmd|bat)$/i.test(preferred),
+          found: true,
+        };
+        resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+        return res;
+      }
+    } catch {
+      // Fall through to standard Windows install locations
+    }
+
+    const fallback = resolveAcpWinFallbacks(cmd);
+    if (fallback) {
+      resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: fallback });
+      return fallback;
+    }
+
+    return {
+      command: cmd,
+      isBatch: /\.(cmd|bat)$/i.test(cmd),
+      found: false,
+    };
+  }
+
+  try {
+    const { stdout } = await execFileAsync('which', [cmd], {
+      encoding: 'utf8',
+      timeout: 3000,
+    });
+    const first = String(stdout || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean);
+    if (first) {
+      const res = { command: first, isBatch: false, found: true };
+      resolvedAcpCommandCache.set(cacheKey, { expiresAt: Date.now() + ACP_CMD_CACHE_TTL_MS, value: res });
+      return res;
     }
   } catch {
     // ignore lookup error
@@ -275,7 +383,7 @@ class AcpProcessClient {
     }
 
     this.startPromise = (async () => {
-      const resolved = resolveAcpCommand(this.command);
+      const resolved = await resolveAcpCommandAsync(this.command);
       if (!resolved.found && (this.command.includes('/') || this.command.includes('\\') || process.platform === 'win32')) {
         const missingErr = new Error(`Command not found: ${this.command}`);
         missingErr.code = 'ENOENT';
@@ -998,6 +1106,14 @@ async function streamAcpChat({
   }
 
   let fullText = '';
+  const deniedTools = [];
+  const executedTools = [];
+  const pushUniqueLimited = (arr, item, limit) => {
+    const clean = String(item || '').trim();
+    if (!clean || arr.includes(clean) || arr.length >= limit) return;
+    arr.push(clean);
+  };
+
   const result = await client.sendPrompt({
     sessionId: session.sessionId,
     promptBlocks,
@@ -1007,9 +1123,21 @@ async function streamAcpChat({
       const kind = update.sessionUpdate;
       if (kind === 'agent_message_chunk') {
         const content = update.content;
-        if (content && content.type === 'text' && typeof content.text === 'string' && content.text) {
-          fullText += content.text;
-          onDelta?.(content.text);
+        const chunks = [];
+        if (Array.isArray(content)) {
+          for (const part of content) {
+            if (part && part.type === 'text' && typeof part.text === 'string' && part.text) {
+              chunks.push(part.text);
+            }
+          }
+        } else if (content && content.type === 'text' && typeof content.text === 'string' && content.text) {
+          chunks.push(content.text);
+        } else if (typeof update.text === 'string' && update.text) {
+          chunks.push(update.text);
+        }
+        for (const chunk of chunks) {
+          fullText += chunk;
+          onDelta?.(chunk);
         }
       } else if (kind === 'tool_call' || kind === 'tool_call_update') {
         const rawStatus = String(update.status || (kind === 'tool_call' ? 'in_progress' : '')).toLowerCase();
@@ -1019,10 +1147,12 @@ async function streamAcpChat({
             : rawStatus === 'failed' || rawStatus === 'error'
               ? 'error'
               : 'running';
+        const label = update.title || (kind === 'tool_call' ? 'Menjalankan tool Antigravity...' : '');
+        pushUniqueLimited(executedTools, update.title || update.kind || 'acp_tool', 10);
         onToolEvent?.({
           id: update.toolCallId || '',
           tool: update.kind || 'acp_tool',
-          label: update.title || (kind === 'tool_call' ? 'Menjalankan tool Antigravity...' : ''),
+          label,
           status: mappedStatus,
         });
       } else if (kind === 'config_option_update' && Array.isArray(update.configOptions)) {
@@ -1035,19 +1165,35 @@ async function streamAcpChat({
     onPermission: (params) => {
       const liveMode =
         typeof getPermissionMode === 'function' ? getPermissionMode() : cfg.acpPermissionMode || 'ask';
+      const opts = Array.isArray(params?.options) ? params.options : [];
       return resolveAcpPermission({
         permissionMode: liveMode || cfg.acpPermissionMode || 'ask',
         toolCall: params?.toolCall || {},
-        options: params?.options || [],
+        options: opts,
         requestId,
         chatKey,
         sessionId: session.sessionId,
         session,
         onPermissionRequest,
         onPermissionResolved,
+      }).then((decision) => {
+        const chosenOpt = decision?.optionId ? opts.find((o) => o && o.optionId === decision.optionId) : null;
+        const wasRejected =
+          decision?.outcome === 'cancelled' ||
+          String(chosenOpt?.kind || '').startsWith('reject');
+        if (wasRejected) {
+          const toolLabel =
+            params?.toolCall?.title || params?.toolCall?.name || params?.toolCall?.kind || 'tool';
+          pushUniqueLimited(deniedTools, toolLabel, 8);
+        }
+        return decision;
       });
     },
   });
+
+  if (!fullText && typeof result?.text === 'string' && result.text) {
+    fullText = result.text;
+  }
 
   session.turnCount += 1;
   if (spoilerKey) {
@@ -1060,6 +1206,9 @@ async function streamAcpChat({
   return {
     rawText: fullText,
     aborted: result?.stopReason === 'cancelled',
+    stopReason: String(result?.stopReason || ''),
+    deniedTools,
+    executedTools,
   };
 }
 
@@ -1139,6 +1288,7 @@ function launchAcpLoginTerminal(cfg = {}) {
 module.exports = {
   AcpProcessClient,
   resolveAcpCommand,
+  resolveAcpCommandAsync,
   extractAcpModels,
   formatAcpError,
   testAcpConnection,

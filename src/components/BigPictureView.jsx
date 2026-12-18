@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GameCover } from './GameCover.jsx';
+import { CollectorCase3D } from './CollectorCase3D.jsx';
+import { KineticImpactSparks } from './KineticImpactSparks.jsx';
 import { ControllerHud } from './ControllerHud.jsx';
 import { TrailerBackdrop } from './TrailerBackdrop.jsx';
 import { WebGLAuroraCanvas } from './WebGLAuroraCanvas.jsx';
@@ -39,7 +41,7 @@ export function BigPictureView({
   runningMap,
   anyGameRunning = false,
   isSuspended = false,
-  themePreset = 'obsidian-ps5',
+  themePreset = 'unrendered',
   gamepadConnected = false,
   inputMode = 'pointer',
   glyphFamily,
@@ -53,6 +55,7 @@ export function BigPictureView({
   onOpenDetail,
   onToggleFavorite,
   onOpenControlCenter,
+  aiEnabled = false,
   onOpenAi,
   onOpenSearch,
   onExitBigPicture,
@@ -65,9 +68,17 @@ export function BigPictureView({
   const [trailerPaused, setTrailerPaused] = useState(false);
   const [videoState, setVideoState] = useState({ ready: false, playing: false, height: 0 });
   const [bpZone, setBpZone] = useState('carousel'); // 'topbar' | 'hero' | 'az' | 'carousel'
+  const [navDir, setNavDir] = useState(1);
+  const [wipeSeq, setWipeSeq] = useState(0);
+  const [sparkSeq, setSparkSeq] = useState(0);
+  const [elasticOffset, setElasticOffset] = useState(0);
   const bpRootRef = useRef(null);
   const cardRefs = useRef([]);
   const triedTrailerRef = useRef(new Set());
+  const prevIndexRef = useRef(0);
+  const prevGameIdRef = useRef('');
+  const carouselScrollRef = useRef(null);
+  const dragStateRef = useRef({ down: false, dragged: false, startX: 0, startScrollLeft: 0 });
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -84,6 +95,17 @@ export function BigPictureView({
     setLogoFailed(false);
     setTrailerPaused(false);
   }, [activeGame?.id, activeGame?.logo]);
+
+  useEffect(() => {
+    const nextId = activeGame?.id || '';
+    if (nextId && prevGameIdRef.current && nextId !== prevGameIdRef.current) {
+      setNavDir(safeIndex >= prevIndexRef.current ? 1 : -1);
+      setWipeSeq((n) => n + 1);
+      setSparkSeq((n) => n + 1);
+    }
+    prevIndexRef.current = safeIndex;
+    prevGameIdRef.current = nextId;
+  }, [activeGame?.id, safeIndex]);
 
   useEffect(() => {
     onTrailerAudioActive?.(Boolean(videoState.playing && !trailerMuted && !anyGameRunning && !isSuspended));
@@ -255,11 +277,19 @@ export function BigPictureView({
           secondaryRgb={ambientPalette?.secondary}
           themePreset={themePreset}
           pulseKey={activeGame?.id}
-          paused={globalPaused}
+          paused={globalPaused || videoState.playing}
           className="absolute inset-0"
         />
         <div className="unr-bayer-dither absolute inset-0" />
         {themePreset === 'cyber-deck' && <div className="cyber-grid-overlay absolute inset-0" />}
+        {wipeSeq > 0 && (
+          <div
+            key={wipeSeq}
+            className={`kinetic-diagonal-wipe ${
+              navDir >= 0 ? 'kinetic-diagonal-wipe--right' : 'kinetic-diagonal-wipe--left'
+            }`}
+          />
+        )}
         <div className="cinema-grain absolute inset-0" />
         <div className="theme-hero-scrim-v absolute inset-0" />
         <div className="theme-hero-scrim-h absolute inset-0" />
@@ -315,7 +345,7 @@ export function BigPictureView({
 
         <div className="flex items-center gap-2 shrink-0">
           {trailerUrl && autoPlayTrailers && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#071801]/75 backdrop-blur-md border border-[#D8FF3D]/45">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#071801]/90 border border-[#D8FF3D]/45">
               {videoState.playing && (
                 <span className="inline-flex items-center gap-1.5 unr-kicker text-[7px] text-[#D8FF3D] px-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
@@ -368,6 +398,7 @@ export function BigPictureView({
             Cari
           </button>
 
+          {aiEnabled && (
           <button
             data-nav-item="true"
             data-bp-zone="topbar"
@@ -378,6 +409,7 @@ export function BigPictureView({
             <SparklesIcon className="w-4 h-4 text-[#D7C2FF]" />
             AI
           </button>
+          )}
 
           <button
             data-nav-item="true"
@@ -402,103 +434,107 @@ export function BigPictureView({
         </div>
       </header>
 
-      {/* Mid-Left 10-Foot Hero Stage + Activity Telemetry Cards */}
-      <main className="relative z-10 flex-1 flex flex-col justify-center max-w-3xl py-2">
-        <AnimatePresence mode="wait">
+      {/* Mid-Left 10-Foot Hero Stage + 3D Collector Case Showcase */}
+      <main className="relative z-10 flex-1 flex items-center justify-between gap-8 py-2">
+        <div className="flex-1 min-w-0 max-w-2xl">
           {activeGame ? (
-            <motion.div
-              key={activeGame.id}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-            >
-              <div className="flex flex-wrap items-center gap-2 mb-3">
-                <span className={`px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] uppercase border ${sourceBadgeClasses(activeGame.source)}`}>
-                  {sourceDisplayName(activeGame.source)}
-                </span>
-                {isRunning && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] bg-[#12340A]/90 text-[#D8FF3D] border border-[#D8FF3D]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
-                    PLAYING
+            <div key={activeGame.id}>
+              <div className="kinetic-wave-lead">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <span className={`px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] uppercase border ${sourceBadgeClasses(activeGame.source)}`}>
+                    {sourceDisplayName(activeGame.source)}
                   </span>
+                  {isRunning && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[7px] unr-kicker text-[8px] bg-[#12340A]/90 text-[#D8FF3D] border border-[#D8FF3D]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
+                      PLAYING
+                    </span>
+                  )}
+                  {activeGame.metadata?.genres?.slice(0, 3).map((g) => (
+                    <span
+                      key={g}
+                      className="text-[11px] font-bold uppercase tracking-widest text-[#DCEBD2]/70"
+                    >
+                      · {g}
+                    </span>
+                  ))}
+                </div>
+
+                {showLogo ? (
+                  <img
+                    src={activeGame.logo}
+                    alt={activeGame.name}
+                    onError={() => setLogoFailed(true)}
+                    className="max-h-28 max-w-md object-contain mb-3 drop-shadow-[0_14px_34px_rgba(0,0,0,0.95)]"
+                  />
+                ) : (
+                  <h1 className="unr-hero-title text-5xl md:text-[62px] leading-[0.92] uppercase text-white mb-2.5 line-clamp-2">
+                    {activeGame.name}
+                  </h1>
                 )}
-                {activeGame.metadata?.genres?.slice(0, 3).map((g) => (
-                  <span
-                    key={g}
-                    className="text-[11px] font-bold uppercase tracking-widest text-[#DCEBD2]/70"
+
+                <div className="w-24 h-1 rounded-full bg-[#D8FF3D] mb-3" />
+              </div>
+
+              <div className="kinetic-wave-support-a">
+                {activeGame.metadata?.description && (
+                  <p className="text-base text-[#DCEBD2]/90 line-clamp-2 mb-4 max-w-2xl leading-relaxed">
+                    {activeGame.metadata.description}
+                  </p>
+                )}
+
+                {/* Activity & Playtime Telemetry Left-Accent Cards (10-Foot Scale) */}
+                <div className="flex flex-wrap items-center gap-3 mb-5">
+                  <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#D8FF3D]">
+                    <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Playtime</div>
+                    <div className="unr-terminal text-[22px] leading-tight text-white">{formatPlaytime(activeGame.playtimeMinutes)}</div>
+                  </div>
+                  <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#2FA8FF]">
+                    <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Terakhir Main</div>
+                    <div className="unr-terminal text-[22px] leading-tight text-white">{formatLastPlayed(activeGame.lastPlayedAt)}</div>
+                  </div>
+                  {activeGame.metadata?.rating ? (
+                    <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#FFB020]">
+                      <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Rating</div>
+                      <div className="unr-terminal text-[22px] leading-tight text-[#FFB020]">★ {activeGame.metadata.rating}</div>
+                    </div>
+                  ) : null}
+                  {activeGame.metadata?.released ? (
+                    <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12">
+                      <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Rilis</div>
+                      <div className="unr-terminal text-[22px] leading-tight text-white">{activeGame.metadata.released}</div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="kinetic-wave-support-b flex items-center gap-3">
+                <div className="relative inline-flex">
+                  <KineticImpactSparks fireKey={sparkSeq} />
+                  <button
+                    data-nav-item="true"
+                    data-bp-zone="hero"
+                    onClick={() => {
+                      setSparkSeq((n) => n + 1);
+                      onLaunch(activeGame.id);
+                    }}
+                    disabled={isRunning}
+                    className={`relative z-10 inline-flex items-center gap-2.5 px-6 h-12 rounded-[11px] text-base font-extrabold transition ${
+                      isRunning
+                        ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
+                        : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
+                    }`}
                   >
-                    · {g}
-                  </span>
-                ))}
-              </div>
-
-              {showLogo ? (
-                <img
-                  src={activeGame.logo}
-                  alt={activeGame.name}
-                  onError={() => setLogoFailed(true)}
-                  className="max-h-28 max-w-md object-contain mb-3 drop-shadow-[0_14px_34px_rgba(0,0,0,0.95)]"
-                />
-              ) : (
-                <h1 className="unr-hero-title text-5xl md:text-[62px] leading-[0.92] uppercase text-white mb-2.5 line-clamp-2">
-                  {activeGame.name}
-                </h1>
-              )}
-
-              <div className="w-24 h-1 rounded-full bg-[#D8FF3D] mb-3" />
-
-              {activeGame.metadata?.description && (
-                <p className="text-base text-[#DCEBD2]/90 line-clamp-2 mb-4 max-w-2xl leading-relaxed">
-                  {activeGame.metadata.description}
-                </p>
-              )}
-
-              {/* Activity & Playtime Telemetry Left-Accent Cards (10-Foot Scale) */}
-              <div className="flex flex-wrap items-center gap-3 mb-5">
-                <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#D8FF3D]">
-                  <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Playtime</div>
-                  <div className="unr-terminal text-[22px] leading-tight text-white">{formatPlaytime(activeGame.playtimeMinutes)}</div>
+                    <PlayIcon className="w-5 h-5" />
+                    {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
+                  </button>
                 </div>
-                <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#2FA8FF]">
-                  <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Terakhir Main</div>
-                  <div className="unr-terminal text-[22px] leading-tight text-white">{formatLastPlayed(activeGame.lastPlayedAt)}</div>
-                </div>
-                {activeGame.metadata?.rating ? (
-                  <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12 border-l-[3px] border-l-[#FFB020]">
-                    <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Rating</div>
-                    <div className="unr-terminal text-[22px] leading-tight text-[#FFB020]">★ {activeGame.metadata.rating}</div>
-                  </div>
-                ) : null}
-                {activeGame.metadata?.released ? (
-                  <div className="px-4 py-2 rounded-[10px] bg-[#0D2405]/78 border border-white/12">
-                    <div className="text-xs uppercase tracking-wider font-semibold text-[#DCEBD2]/70">Rilis</div>
-                    <div className="unr-terminal text-[22px] leading-tight text-white">{activeGame.metadata.released}</div>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  data-nav-item="true"
-                  data-bp-zone="hero"
-                  onClick={() => onLaunch(activeGame.id)}
-                  disabled={isRunning}
-                  className={`inline-flex items-center gap-2.5 px-6 h-12 rounded-[11px] text-base font-extrabold transition ${
-                    isRunning
-                      ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
-                      : 'bg-[#D8FF3D] text-[#071801] shadow-[0_8px_24px_rgba(216,255,61,0.28),3px_3px_0_#020800] hover:bg-[#E4FF75] hover:scale-[1.02]'
-                  }`}
-                >
-                  <PlayIcon className="w-5 h-5" />
-                  {isRunning ? 'Sedang Berjalan' : 'Mainkan Sekarang'}
-                </button>
 
                 <button
                   data-nav-item="true"
                   data-bp-zone="hero"
                   onClick={() => onOpenDetail(activeGame.id)}
-                  className="px-5 h-12 rounded-[11px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 text-sm font-bold text-white hover:border-[#D8FF3D] transition"
+                  className="px-5 h-12 rounded-[11px] bg-[#12340A]/90 border border-[#D8FF3D]/55 text-sm font-bold text-white hover:border-[#D8FF3D] transition"
                 >
                   Detail &amp; Galeri
                 </button>
@@ -517,7 +553,7 @@ export function BigPictureView({
                   <StarIcon filled={activeGame.favorite} className="w-5 h-5" />
                 </button>
               </div>
-            </motion.div>
+            </div>
           ) : (
             <div className="glass-pill p-8 rounded-xl">
               <h2 className="text-2xl font-bold text-white mb-2">Tidak ada game di kategori ini</h2>
@@ -526,7 +562,19 @@ export function BigPictureView({
               </p>
             </div>
           )}
-        </AnimatePresence>
+        </div>
+
+        {activeGame && (
+          <div className="hidden lg:flex shrink-0 items-center justify-center">
+            <CollectorCase3D
+              game={activeGame}
+              themePreset={themePreset}
+              direction={navDir}
+              paused={globalPaused}
+              navZone="hero"
+            />
+          </div>
+        )}
       </main>
 
       {/* Couch Quick-Jump A–Z Scrubber + Bottom Kinetic 3D Coverflow Carousel */}
@@ -563,8 +611,58 @@ export function BigPictureView({
         {games.length > 0 && (
           <div className="reflection-floor">
             <div
-              className="flex items-center gap-5 overflow-x-auto no-scrollbar px-4 py-6"
-              style={{ perspective: '1100px' }}
+              ref={carouselScrollRef}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                const el = carouselScrollRef.current;
+                if (!el) return;
+                dragStateRef.current = {
+                  down: true,
+                  dragged: false,
+                  startX: e.clientX,
+                  startScrollLeft: el.scrollLeft,
+                };
+              }}
+              onPointerMove={(e) => {
+                const d = dragStateRef.current;
+                const el = carouselScrollRef.current;
+                if (!d.down || !el) return;
+                const dx = e.clientX - d.startX;
+                if (Math.abs(dx) > 5) d.dragged = true;
+                if (!d.dragged) return;
+                const nextScroll = d.startScrollLeft - dx;
+                const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+                if (nextScroll < 0) {
+                  el.scrollLeft = 0;
+                  setElasticOffset(Math.tanh(-nextScroll / 160) * 42);
+                } else if (nextScroll > maxScroll) {
+                  el.scrollLeft = maxScroll;
+                  setElasticOffset(-Math.tanh((nextScroll - maxScroll) / 160) * 42);
+                } else {
+                  el.scrollLeft = nextScroll;
+                  if (elasticOffset !== 0) setElasticOffset(0);
+                }
+              }}
+              onPointerUp={() => {
+                dragStateRef.current.down = false;
+                setElasticOffset(0);
+              }}
+              onPointerCancel={() => {
+                dragStateRef.current.down = false;
+                setElasticOffset(0);
+              }}
+              onPointerLeave={() => {
+                dragStateRef.current.down = false;
+                setElasticOffset(0);
+              }}
+              className="flex items-center gap-5 overflow-x-auto no-scrollbar px-4 py-6 cursor-grab active:cursor-grabbing"
+              style={{
+                perspective: '1100px',
+                transform: `translate3d(${elasticOffset}px, 0, 0)`,
+                transition: dragStateRef.current.down
+                  ? 'none'
+                  : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
             >
               {games.map((game, idx) => {
                 const delta = idx - safeIndex;
@@ -585,6 +683,10 @@ export function BigPictureView({
                       cardRefs.current[idx] = el;
                     }}
                     onClick={() => {
+                      if (dragStateRef.current.dragged) {
+                        dragStateRef.current.dragged = false;
+                        return;
+                      }
                       if (cardFocused) onLaunch(game.id);
                       else {
                         setBpZone('carousel');
@@ -600,7 +702,7 @@ export function BigPictureView({
                           ? '0 10px 24px rgba(0, 0, 0, 0.78)'
                           : '0 10px 24px rgba(0, 0, 0, 0.72)',
                     }}
-                    className={`relative shrink-0 w-36 aspect-[2/3] rounded-[14px] overflow-hidden bg-[#0D2405] transition-all duration-300 ease-out ${
+                    className={`relative shrink-0 w-36 aspect-[2/3] rounded-[14px] overflow-hidden bg-[#0D2405] transition-[transform,opacity,border-color] duration-250 ease-out ${
                       cardFocused
                         ? 'z-20 border-2 border-[#D8FF3D]'
                         : cardDimmedFocus

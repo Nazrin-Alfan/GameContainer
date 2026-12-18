@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { BOTW_HYRULE_TILE_PRESET } = require('./mapCatalog');
+const { BOTW_HYRULE_TILE_PRESET, isSafeMapUrl } = require('./mapCatalog');
 const {
   botwCrc32,
   detectBotwEndianness,
@@ -64,9 +64,103 @@ function sanitizeBounds(raw) {
   return { minX, maxX, minZ, maxZ };
 }
 
+function clampInt(val, min, max, fallback) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(num)));
+}
+
+function isSafeTileTemplate(raw = '') {
+  const trimmed = String(raw || '').trim().slice(0, 400);
+  if (!trimmed) return '';
+  const probed = trimmed.replace(/\{(?:z|x|y|s)\}/gi, '0');
+  if (!isSafeMapUrl(probed)) return '';
+  return trimmed;
+}
+
+function sanitizeTileSpec(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let template = isSafeTileTemplate(raw.template || '');
+  if (!template && raw.tileBaseUrl) {
+    const safeBase = isSafeMapUrl(raw.tileBaseUrl);
+    if (safeBase) {
+      template = `${safeBase.replace(/\/+$/, '')}/{z}/{x}/{y}.png`;
+    }
+  }
+  if (!template) return null;
+  const zoom = clampInt(raw.zoom, 0, 8, 3);
+  const cols = clampInt(raw.cols, 1, 32, 6);
+  const rows = clampInt(raw.rows, 1, 32, 5);
+  const hdZoom = clampInt(raw.hdZoom, 0, 8, Math.min(8, zoom + 1));
+  const hdCols = clampInt(raw.hdCols, 1, 32, Math.min(32, cols * 2));
+  const hdRows = clampInt(raw.hdRows, 1, 32, Math.min(32, rows * 2));
+  const tileSize = clampInt(raw.tileSize, 64, 1024, 256);
+  return {
+    template,
+    zoom,
+    cols,
+    rows,
+    hdZoom,
+    hdCols,
+    hdRows,
+    tileSize,
+  };
+}
+
+function sanitizeLayerId(raw = '') {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '')
+    .slice(0, 32);
+}
+
+function sanitizeMapLayers(rawLayers) {
+  if (!Array.isArray(rawLayers)) return [];
+  const layers = [];
+  const seen = new Set();
+  for (let i = 0; i < rawLayers.length && layers.length < 8; i += 1) {
+    const l = rawLayers[i];
+    if (!l || typeof l !== 'object') continue;
+    const id = sanitizeLayerId(l.id || l.label || `layer-${i + 1}`);
+    const label = String(l.label || id).trim().slice(0, 48);
+    if (!id || !label || seen.has(id)) continue;
+    seen.add(id);
+    const minY = l.minY !== null && l.minY !== undefined && l.minY !== '' && Number.isFinite(Number(l.minY)) ? Number(l.minY) : null;
+    const maxY = l.maxY !== null && l.maxY !== undefined && l.maxY !== '' && Number.isFinite(Number(l.maxY)) ? Number(l.maxY) : null;
+    layers.push({
+      id,
+      label,
+      minY,
+      maxY,
+      bounds: sanitizeBounds(l.bounds),
+      tileSpec: sanitizeTileSpec(l.tileSpec),
+      imageUrl: isSafeMapUrl(l.imageUrl || ''),
+    });
+  }
+  return layers;
+}
+
+function resolveLayerIdForElevation(pack, y) {
+  if (!pack || !Array.isArray(pack.layers) || pack.layers.length === 0) return '';
+  const numY = y !== null && y !== undefined && y !== '' ? Number(y) : NaN;
+  if (Number.isFinite(numY)) {
+    for (let i = 0; i < pack.layers.length; i += 1) {
+      const layer = pack.layers[i];
+      const minOk = layer.minY === null || layer.minY === undefined || numY >= Number(layer.minY);
+      const maxOk = layer.maxY === null || layer.maxY === undefined || numY <= Number(layer.maxY);
+      if (minOk && maxOk) return layer.id;
+    }
+    return pack.layers[0].id || '';
+  }
+  return '';
+}
+
 function sanitizeNativeMapPack(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const bounds = sanitizeBounds(src.bounds);
+  const tileSpec = sanitizeTileSpec(src.tileSpec);
+  const layers = sanitizeMapLayers(src.layers);
   const categories = Array.isArray(src.categories)
     ? src.categories
         .map((c) => {
@@ -85,39 +179,56 @@ function sanitizeNativeMapPack(raw = {}) {
 
   const markers = [];
   if (Array.isArray(src.markers)) {
-    for (let i = 0; i < src.markers.length && markers.length < 3000; i += 1) {
+    for (let i = 0; i < src.markers.length && markers.length < 12000; i += 1) {
       const m = src.markers[i];
       if (!m || typeof m !== 'object') continue;
       const cat = String(m.cat || 'point').trim().toLowerCase().slice(0, 32) || 'point';
       const label = String(m.label || '').trim().slice(0, 120);
       if (!label) continue;
       const x = round1(m.x);
+      const y = round1(m.y);
       const z = round1(m.z);
       const mapX = clampPct(m.mapX);
       const mapY = clampPct(m.mapY);
       if ((x === null || z === null) && (mapX === null || mapY === null)) continue;
       const id = String(m.id || `${cat}-${i}`).trim().slice(0, 80);
       const hashId = Number.isFinite(Number(m.hashId)) && Number(m.hashId) > 0 ? Math.trunc(Number(m.hashId)) : 0;
+      const layer = sanitizeLayerId(m.layer || '');
       markers.push({
         id,
         cat,
         label,
         sub: String(m.sub || '').trim().slice(0, 120),
         x,
+        y,
         z,
         mapX,
         mapY,
+        layer,
         flag: String(m.flag || '').trim().slice(0, 96),
         hashId,
       });
     }
   }
 
+  const recipe =
+    src.recipe && typeof src.recipe === 'object'
+      ? {
+          sourceUrl: isSafeMapUrl(src.recipe.sourceUrl || ''),
+          importedAt: typeof src.recipe.importedAt === 'string' ? src.recipe.importedAt.slice(0, 64) : '',
+        }
+      : null;
+
   return {
+    schemaVersion: 2,
     id: String(src.id || 'native-pack').trim().slice(0, 64),
     label: String(src.label || 'Peta Native').trim().slice(0, 100),
-    source: ['open-source', 'rea-extracted', 'custom'].includes(src.source) ? src.source : 'custom',
+    attribution: String(src.attribution || '').trim().slice(0, 140),
+    source: ['open-source', 'web-imported', 'rea-extracted', 'custom'].includes(src.source) ? src.source : 'custom',
     bounds,
+    tileSpec,
+    layers,
+    recipe,
     categories,
     markers,
     updatedAt: typeof src.updatedAt === 'string' && src.updatedAt ? src.updatedAt : new Date().toISOString(),
@@ -243,8 +354,16 @@ function buildBotwPackFromZeldaMods({ staticData, dungeonMsg = {}, locationMsg =
   return sanitizeNativeMapPack({
     id: 'botw-hyrule-native',
     label: 'Hyrule Native Map (ZeldaMods Open-Source)',
+    attribution: 'ZeldaMods (Open Source)',
     source: 'open-source',
     bounds: BOTW_HYRULE_TILE_PRESET.bounds,
+    tileSpec: {
+      tileBaseUrl: BOTW_HYRULE_TILE_PRESET.tileBaseUrl,
+      zoom: BOTW_HYRULE_TILE_PRESET.zoom,
+      cols: BOTW_HYRULE_TILE_PRESET.cols,
+      rows: BOTW_HYRULE_TILE_PRESET.rows,
+      tileSize: BOTW_HYRULE_TILE_PRESET.tileSize,
+    },
     categories,
     markers,
     updatedAt: new Date().toISOString(),
@@ -447,6 +566,10 @@ function computeWaypointNavigation(position, waypoint, bounds = null) {
 
 module.exports = {
   getNativeMapDir,
+  isSafeTileTemplate,
+  sanitizeTileSpec,
+  sanitizeMapLayers,
+  resolveLayerIdForElevation,
   sanitizeNativeMapPack,
   buildBotwPackFromZeldaMods,
   ensureBotwOpenSourcePack,

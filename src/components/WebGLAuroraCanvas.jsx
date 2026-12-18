@@ -15,6 +15,7 @@ function resolveThemeMode(themePreset) {
   if (themePreset === 'cyber-deck') return 1.0;
   if (themePreset === 'frosted-glass') return 2.0;
   if (themePreset === 'obsidian-ps5') return 0.0;
+  if (themePreset === 'cinema-vault') return 4.0;
   return 3.0; // 'unrendered' default
 }
 
@@ -141,13 +142,20 @@ void main() {
     col += vec3(0.08, 0.38, 0.26) * (0.28 + 0.42 * silk) + vec3(0.18, 0.14, 0.38) * (caustic * 0.35);
   }
 
-  // UNRENDERED Ordered-Dither Phosphor Mode (uThemeMode >= 2.5)
-  float unrMask = step(2.5, uThemeMode);
+  // UNRENDERED Ordered-Dither Phosphor Mode (2.5 <= uThemeMode < 3.5)
+  float unrMask = step(2.5, uThemeMode) * (1.0 - step(3.5, uThemeMode));
   if (unrMask > 0.5) {
     float dither = bayer4(gl_FragCoord.xy);
     float mask = smoothstep(0.12, 0.75, silk + 0.16 * caustic);
     float quant = step(dither, mask);
     col = mix(col, col * (0.76 + 0.34 * quant) + vec3(0.02, 0.06, 0.01), 0.55);
+  }
+
+  // Cinema Vault Theatrical Obsidian Mode (uThemeMode >= 3.5)
+  float vaultMask = step(3.5, uThemeMode);
+  if (vaultMask > 0.5) {
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(lum * 0.45), col * 0.72, 0.55) + vec3(0.018, 0.022, 0.026);
   }
 
   // Interactive Stage Lock Radial Ripple (uPulse: 0 -> 1 over 650ms)
@@ -213,6 +221,9 @@ export function WebGLAuroraCanvas({
   });
   const themeModeRef = useRef(resolveThemeMode(themePreset));
   const pulseStartRef = useRef(0);
+  const pausedRef = useRef(paused);
+  const startLoopRef = useRef(null);
+  const stopLoopRef = useRef(null);
 
   useEffect(() => {
     targetColorsRef.current = {
@@ -232,13 +243,13 @@ export function WebGLAuroraCanvas({
   }, [pulseKey]);
 
   useEffect(() => {
-    if (paused) return undefined;
+    if (paused || shaderReady) return undefined;
     const t = setTimeout(() => setShaderReady(true), 450);
     return () => clearTimeout(t);
-  }, [paused]);
+  }, [paused, shaderReady]);
 
   useEffect(() => {
-    if (paused || !shaderReady) return undefined;
+    if (!shaderReady) return undefined;
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
 
@@ -247,7 +258,7 @@ export function WebGLAuroraCanvas({
       antialias: false,
       depth: false,
       stencil: false,
-      powerPreference: 'low-power',
+      powerPreference: 'default',
     });
 
     if (!gl) {
@@ -289,8 +300,10 @@ export function WebGLAuroraCanvas({
 
     const resize = () => {
       const parent = canvas.parentElement;
-      const w = Math.max(160, Math.round((parent?.clientWidth || window.innerWidth) * 0.5));
-      const h = Math.max(90, Math.round((parent?.clientHeight || window.innerHeight) * 0.5));
+      const pw = parent?.clientWidth || window.innerWidth;
+      const ph = parent?.clientHeight || window.innerHeight;
+      const w = Math.min(640, Math.max(160, Math.round(pw * 0.35)));
+      const h = Math.min(360, Math.max(90, Math.round(ph * 0.35)));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -314,23 +327,46 @@ export function WebGLAuroraCanvas({
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
     let rafId = 0;
+    let lastDrawMs = 0;
     const startMs = performance.now();
 
     const frame = (now) => {
-      if (lost) return;
-      const elapsed = (now - startMs) / 1000;
-
-      // Smooth GPU color lerping
-      const cur = currentColorsRef.current;
-      const tgt = targetColorsRef.current;
-      for (let i = 0; i < 3; i += 1) {
-        cur.a[i] += (tgt.a[i] - cur.a[i]) * 0.06;
-        cur.b[i] += (tgt.b[i] - cur.b[i]) * 0.06;
+      if (lost || pausedRef.current) {
+        rafId = 0;
+        lastDrawMs = 0;
+        return;
       }
 
+      const cur = currentColorsRef.current;
+      const tgt = targetColorsRef.current;
+      const colorDelta = Math.max(
+        Math.abs(tgt.a[0] - cur.a[0]),
+        Math.abs(tgt.a[1] - cur.a[1]),
+        Math.abs(tgt.a[2] - cur.a[2]),
+        Math.abs(tgt.b[0] - cur.b[0]),
+        Math.abs(tgt.b[1] - cur.b[1]),
+        Math.abs(tgt.b[2] - cur.b[2])
+      );
       const pulseProgress = pulseStartRef.current
         ? Math.min(1, Math.max(0, (now - pulseStartRef.current) / 650))
         : 0;
+      const targetInterval = (pulseProgress > 0 && pulseProgress < 1) || colorDelta > 0.004 ? 16 : 33;
+
+      if (lastDrawMs > 0 && now - lastDrawMs < targetInterval) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+
+      const dtMs = lastDrawMs > 0 ? now - lastDrawMs : 16.67;
+      lastDrawMs = now;
+      const elapsed = (now - startMs) / 1000;
+
+      // Smooth GPU color lerping scaled by elapsed frame delta
+      const lerpFactor = 1 - Math.pow(1 - 0.06, Math.min(4, dtMs / 16.67));
+      for (let i = 0; i < 3; i += 1) {
+        cur.a[i] += (tgt.a[i] - cur.a[i]) * lerpFactor;
+        cur.b[i] += (tgt.b[i] - cur.b[i]) * lerpFactor;
+      }
 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -345,10 +381,29 @@ export function WebGLAuroraCanvas({
       rafId = requestAnimationFrame(frame);
     };
 
-    rafId = requestAnimationFrame(frame);
+    const startLoop = () => {
+      if (lost || pausedRef.current || rafId) return;
+      lastDrawMs = 0;
+      resize();
+      rafId = requestAnimationFrame(frame);
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lastDrawMs = 0;
+    };
+
+    startLoopRef.current = startLoop;
+    stopLoopRef.current = stopLoop;
+    if (!pausedRef.current) startLoop();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      stopLoop();
+      startLoopRef.current = null;
+      stopLoopRef.current = null;
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       gl.deleteBuffer(vbo);
@@ -356,7 +411,13 @@ export function WebGLAuroraCanvas({
       gl.deleteShader(fs);
       gl.deleteProgram(program);
     };
-  }, [paused, shaderReady]);
+  }, [shaderReady]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (paused) stopLoopRef.current?.();
+    else startLoopRef.current?.();
+  }, [paused]);
 
   if (fallbackMode || !shaderReady) {
     return (

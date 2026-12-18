@@ -5,6 +5,8 @@ const { loadGameMapConfig } = require('./mapStore');
 const { readGameProgressState } = require('./gameStateReader');
 const { evaluateGameSafety } = require('./antiCheatDetector');
 const { readBotwSavageWindPose } = require('./gameBarSystem');
+const { findMatchingMemoryProfile, readLiveMemoryState } = require('./memoryReader');
+const { loadCachedNativeMapPackSync, resolveLayerIdForElevation } = require('./nativeMapPack');
 
 const U32_SCALE = 4294967296; // 2^32 (safe up to 2^53 without BigInt)
 
@@ -251,6 +253,45 @@ function isBotwGame(game) {
   return /\b(?:breath of the wild|botw)\b|savagewind/i.test(txt);
 }
 
+function parseNumericField(raw) {
+  if (raw === null || raw === undefined || raw === '') return NaN;
+  if (typeof raw === 'number') return raw;
+  const num = parseFloat(String(raw).trim());
+  return Number.isFinite(num) ? num : NaN;
+}
+
+function extractCoordsFromMemoryFields(fields) {
+  if (!fields || typeof fields !== 'object') return null;
+  const pickNum = (keys) => {
+    for (const k of keys) {
+      if (Object.prototype.hasOwnProperty.call(fields, k)) {
+        const val = parseNumericField(fields[k]);
+        if (Number.isFinite(val)) return val;
+      }
+    }
+    return NaN;
+  };
+  const x = pickNum(['gps_x', 'player_x', 'pos_x', 'world_x', 'x']);
+  const z = pickNum(['gps_z', 'player_z', 'pos_z', 'world_z', 'z']);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const y = pickNum(['gps_y', 'player_y', 'pos_y', 'world_y', 'y']);
+  const heading = pickNum(['gps_heading', 'player_heading', 'heading', 'yaw']);
+  let layerId = '';
+  for (const lk of ['gps_layer', 'map_layer', 'layer', 'layerId']) {
+    if (typeof fields[lk] === 'string' && fields[lk].trim()) {
+      layerId = fields[lk].trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 32);
+      break;
+    }
+  }
+  return {
+    x,
+    y: Number.isFinite(y) ? y : 0,
+    z,
+    headingDeg: Number.isFinite(heading) ? heading : null,
+    layerId,
+  };
+}
+
 function createGpsTracker({
   onPositionUpdate,
   getGameById,
@@ -258,6 +299,8 @@ function createGpsTracker({
   getSettings,
   userDataDir = '',
   readPose = readBotwSavageWindPose,
+  readMemoryState = readLiveMemoryState,
+  findMemoryProfile = findMatchingMemoryProfile,
 } = {}) {
   const stateByGame = new Map();
   let activeGameId = '';
@@ -271,10 +314,20 @@ function createGpsTracker({
   let lastSavePollAt = 0;
   let lastHintCoords = null;
 
-  const getProjectionForGame = (game) => {
+  const getProjectionForGame = (game, layerId = '') => {
     const cfg = loadGameMapConfig(game?.id || 'global', userDataDir);
     if ((cfg?.mode === 'local' || cfg?.mode === 'native') && cfg.calibration) {
       return cfg.calibration;
+    }
+    const cachedPack = loadCachedNativeMapPackSync(game, userDataDir);
+    if (cachedPack) {
+      if (layerId && Array.isArray(cachedPack.layers)) {
+        const layerMatch = cachedPack.layers.find((l) => l.id === layerId && l.bounds);
+        if (layerMatch?.bounds) return { bounds: layerMatch.bounds };
+      }
+      if (cachedPack.bounds) {
+        return { bounds: cachedPack.bounds };
+      }
     }
     const tilePreset = resolveTilePresetForGame(game);
     if (tilePreset?.bounds) {
@@ -306,24 +359,35 @@ function createGpsTracker({
     return snap;
   };
 
-  const commitPosition = (game, { x, y = 0, z, headingDeg = null, source = 'save', statusText = '' }) => {
+  const commitPosition = (game, { x, y = 0, z, headingDeg = null, layerId = '', source = 'save', statusText = '' }) => {
     const entry = ensureEntry(game.id);
-    const proj = getProjectionForGame(game);
+    const cachedPack = loadCachedNativeMapPackSync(game, userDataDir);
+    const cleanExplicitLayer =
+      typeof layerId === 'string' && layerId.trim()
+        ? layerId.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 32)
+        : '';
+    const resolvedLayerId = cleanExplicitLayer || resolveLayerIdForElevation(cachedPack, y) || '';
+    const proj = getProjectionForGame(game, resolvedLayerId);
     const { mapX, mapY } = projectWorldToMapPercent(x, z, proj);
     const nextPos = {
       x: Math.round(Number(x) * 10) / 10,
       y: Math.round(Number(y) * 10) / 10,
       z: Math.round(Number(z) * 10) / 10,
-      headingDeg: Number.isFinite(Number(headingDeg)) ? Math.round(Number(headingDeg) * 10) / 10 : null,
+      headingDeg: Number.isFinite(Number(headingDeg)) ? Math.round(Number(headingDeg)) : null,
+      layerId: resolvedLayerId,
       mapX,
       mapY,
       updatedAt: new Date().toISOString(),
     };
+    if (Number.isFinite(Number(headingDeg))) {
+      nextPos.headingDeg = Math.round(Number(headingDeg) * 10) / 10;
+    }
 
     const prev = entry.position;
     const changed =
       !prev ||
       entry.source !== source ||
+      (prev.layerId || '') !== resolvedLayerId ||
       Math.abs(prev.x - nextPos.x) >= 0.4 ||
       Math.abs(prev.z - nextPos.z) >= 0.4 ||
       (nextPos.headingDeg !== null && Math.abs((prev.headingDeg ?? 0) - nextPos.headingDeg) >= 2.5);
@@ -468,6 +532,30 @@ function createGpsTracker({
           nextDelayMs = 2000;
           return;
         }
+      } else if (pid > 4 && !booting) {
+        const memProfile = findMemoryProfile?.(game, userDataDir);
+        if (memProfile) {
+          const memState = await readMemoryState?.(game, pid, userDataDir);
+          if (!activeGameId || !entry.enabled) return;
+          const coords = extractCoordsFromMemoryFields(memState?.fields);
+          if (coords) {
+            commitPosition(game, {
+              x: coords.x,
+              y: coords.y,
+              z: coords.z,
+              headingDeg: coords.headingDeg,
+              layerId: coords.layerId,
+              source: 'live-ram',
+              statusText: `GPS Live Aktif (${memState?.sourceLabel || memProfile.title || 'Memory Profile'})`,
+            });
+            nextDelayMs = 400;
+            return;
+          }
+        }
+        if (entry.source === 'idle') {
+          entry.statusText = 'Menunggu koordinat save / telemetry...';
+          if (tickCount === 1) emitSnapshot(game.id);
+        }
       } else if (entry.source === 'idle') {
         entry.statusText = booting
           ? 'Menunggu inisialisasi game...'
@@ -561,7 +649,7 @@ function createGpsTracker({
     return emitSnapshot(gameId);
   }
 
-  function ingestTelemetry({ gameId = '', x, y = 0, z, headingDeg = null } = {}) {
+  function ingestTelemetry({ gameId = '', x, y = 0, z, headingDeg = null, layerId = '' } = {}) {
     const targetId = String(gameId || activeGameId || '').trim();
     const game = targetId ? getGameById?.(targetId) : null;
     if (!game) return { ok: false, error: 'Game target telemetry tidak ditemukan.' };
@@ -577,6 +665,7 @@ function createGpsTracker({
       y: Number(y || 0),
       z: Number(z),
       headingDeg,
+      layerId,
       source: 'telemetry',
       statusText: 'GPS Telemetry Bridge Aktif',
     });
@@ -597,5 +686,6 @@ module.exports = {
   computeCalibrationFromTwoPoints,
   projectWorldToMapPercent,
   isBotwGame,
+  extractCoordsFromMemoryFields,
   createGpsTracker,
 };

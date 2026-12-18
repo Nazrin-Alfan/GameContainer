@@ -177,29 +177,27 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/72 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
+        data-modal-root="lore-reader"
+        role="dialog"
+        aria-modal="true"
         onClick={(e) => e.stopPropagation()}
         className={`unr-modal-panel relative w-full ${
           captureSrc ? 'max-w-5xl' : 'max-w-2xl'
         } max-h-[86vh] flex flex-col overflow-hidden`}
       >
-        <span className="unr-corner unr-corner--tl" />
-        <span className="unr-corner unr-corner--tr" />
-        <span className="unr-corner unr-corner--bl" />
-        <span className="unr-corner unr-corner--br" />
-
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-white/10 bg-[#0D2405]/85 flex flex-wrap items-center justify-between gap-3">
+        <div className="unr-modal-header px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#884CFA]/20 border border-[#884CFA]/55 flex items-center justify-center text-[#C7A6FF] shrink-0">
               <NoteIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="unr-kicker text-[7px] text-[#C7A6FF]">
-                // MODE BACA ARSIP LORE {entry.gameName ? `· ${entry.gameName.toUpperCase()}` : ''}
+                ARSIP LORE {entry.gameName ? `· ${entry.gameName.toUpperCase()}` : ''}
               </div>
               <h2 className="text-sm font-bold text-white truncate">{entry.title}</h2>
             </div>
@@ -207,28 +205,31 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
 
           <div className="flex items-center gap-1.5 flex-wrap shrink-0 relative">
             {/* Reader Typography Controls */}
-            <div className="flex items-center rounded-lg bg-[#041000] border border-white/10 p-0.5">
+            <div className="flex items-center rounded-lg unr-modal-surface p-0.5">
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => setFontScale((s) => (s === 'lg' ? 'base' : 'sm'))}
-                className="px-2 py-0.5 text-[11px] font-bold text-[#DCEBD2] hover:text-[#D8FF3D]"
+                className="gb-focus px-2 py-0.5 rounded text-[11px] font-bold text-[#DCEBD2] hover:text-[var(--theme-accent)]"
                 title="Perkecil Teks"
               >
                 A-
               </button>
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => setFontScale((s) => (s === 'sm' ? 'base' : 'lg'))}
-                className="px-2 py-0.5 text-[11px] font-bold text-[#DCEBD2] hover:text-[#D8FF3D]"
+                className="gb-focus px-2 py-0.5 rounded text-[11px] font-bold text-[#DCEBD2] hover:text-[var(--theme-accent)]"
                 title="Perbesar Teks"
               >
                 A+
               </button>
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => setMonoFont((m) => !m)}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  monoFont ? 'bg-[#D8FF3D] text-[#071801]' : 'text-[#DCEBD2]/75 hover:text-white'
+                className={`gb-focus px-2 py-0.5 rounded text-[10px] font-bold ${
+                  monoFont ? 'bg-[var(--theme-accent)] text-[var(--theme-on-accent)]' : 'text-[#DCEBD2]/75 hover:text-white'
                 }`}
                 title="Ganti Sans / Terminal"
               >
@@ -239,11 +240,12 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
             {window.api?.mobileGetStatus && (
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => setQrOpen((o) => !o)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                className={`gb-focus inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
                   qrOpen
-                    ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
-                    : 'bg-[#D8FF3D]/14 border-[#D8FF3D]/50 text-[#D8FF3D] hover:bg-[#D8FF3D]/24'
+                    ? 'bg-[var(--theme-accent)] border-[var(--theme-accent)] text-[var(--theme-on-accent)]'
+                    : 'unr-modal-surface text-[var(--theme-accent)] hover:border-[var(--theme-accent)]'
                 }`}
               >
                 <SmartphoneIcon className="w-3.5 h-3.5" />
@@ -253,16 +255,18 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
 
             <button
               type="button"
+              data-nav-item="true"
               onClick={handleCopy}
-              className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-[#DCEBD2] transition"
+              className="gb-focus px-2.5 py-1 rounded-lg unr-modal-surface hover:border-white/25 text-[11px] font-semibold text-[#DCEBD2] transition"
             >
               {copied ? 'Disalin ✓' : 'Salin'}
             </button>
             {entry.sourceUrl && (
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => window.api?.openExternalUrl?.(entry.sourceUrl)}
-                className="px-2.5 py-1 rounded-lg bg-[#884CFA]/20 hover:bg-[#884CFA]/35 border border-[#884CFA]/50 text-[11px] font-semibold text-[#E8DCFF] transition"
+                className="gb-focus px-2.5 py-1 rounded-lg bg-[#884CFA]/20 hover:bg-[#884CFA]/35 border border-[#884CFA]/50 text-[11px] font-semibold text-[#E8DCFF] transition"
                 title={entry.sourceUrl}
               >
                 Sumber Wiki
@@ -271,17 +275,19 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
             {onDelete && (
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={() => onDelete(entry)}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-semibold text-rose-200 transition"
+                className="gb-focus px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-semibold text-rose-200 transition"
               >
                 Hapus
               </button>
             )}
             <button
               type="button"
+              data-nav-item="true"
               onClick={onClose}
               aria-label="Tutup pembaca lore"
-              className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-white hover:bg-white/10 transition"
+              className="gb-focus w-8 h-8 rounded-lg flex items-center justify-center text-[#DCEBD2]/70 hover:text-[var(--theme-accent)] hover:bg-white/10 transition"
             >
               <CloseIcon className="w-4 h-4" />
             </button>
@@ -333,7 +339,7 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
         {/* Dual-Pane Body when original capture exists, otherwise Editorial Single-Pane */}
         <div className={`flex-1 min-h-0 ${captureSrc ? 'grid grid-cols-1 md:grid-cols-2' : 'flex flex-col'}`}>
           {captureSrc && (
-            <div className="bg-[#041000] border-b md:border-b-0 md:border-r border-white/10 p-4 flex items-center justify-center overflow-auto">
+            <div className="bg-[rgba(var(--theme-deep-rgb),0.75)] border-b md:border-b-0 md:border-r border-white/10 p-4 flex items-center justify-center overflow-auto">
               <img
                 src={captureSrc}
                 alt={`Cuplikan asli ${entry.title}`}
@@ -341,7 +347,7 @@ export function LoreReaderModal({ entry, onClose, onDelete }) {
               />
             </div>
           )}
-          <div className="flex-1 overflow-y-auto px-6 py-5 bg-[#071801]/95">
+          <div className="flex-1 overflow-y-auto px-6 py-5 bg-[rgba(var(--theme-bg-rgb),0.96)]">
             <LoreFormattedContent content={entry.content} size={fontScale} mono={monoFont} />
           </div>
         </div>

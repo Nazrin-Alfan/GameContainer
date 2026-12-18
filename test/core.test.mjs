@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -73,6 +74,8 @@ const {
   parseNvidiaSmiOutput,
   isProtectedSystemProcess,
   parseNativeWindowHandle,
+  computeGameBarBounds,
+  resolveHomeAction,
 } = require('../electron/gameBarSystem.js');
 const { forceStopGameSession } = require('../electron/launcher.js');
 const {
@@ -110,12 +113,20 @@ const {
   computeWaypointNavigation,
   saveCustomNativeMapPack,
   loadCustomNativeMapPack,
+  sanitizeNativeMapPack,
+  resolveLayerIdForElevation,
 } = require('../electron/nativeMapPack.js');
+const {
+  inspectWebMapUrl,
+  validateImportRecipe,
+  compileWebMapRecipe,
+} = require('../electron/webMapImporter.js');
 const {
   parseSavageWindTables,
   computeCalibrationFromTwoPoints,
   projectWorldToMapPercent,
   isBotwGame,
+  extractCoordsFromMemoryFields,
   createGpsTracker,
 } = require('../electron/gpsTracker.js');
 const { clearMemoryAnchorCache } = require('../electron/memoryReader.js');
@@ -127,6 +138,11 @@ const {
   buildRecapPrompt,
   parseRecapBullets,
 } = require('../electron/gameRecap.js');
+const {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+} = require('../electron/store.js');
 const {
   isLikelyCrashExit,
   extractCrashSnippet,
@@ -160,18 +176,33 @@ const {
 } = require('../electron/memoryReader.js');
 const {
   validateStateProfile,
+  validateDecoderCode,
   extractAiStateProfileBlock,
   extractUtf16Strings,
   applyXorKey,
   decompressLz4Block,
+  getDecoderLibraryPath,
+  loadStateProfile,
   saveStateProfile,
+  loadDecoderLibrary,
+  saveSharedDecoderTemplate,
+  tryMatchSharedDecoder,
   executeStateProfile,
 } = require('../electron/stateProfileEngine.js');
 const {
   detectUnrealProjectNames,
+  normalizeMatchTokens,
+  isGoodDirNameMatch,
   discoverGameSaveArtifacts,
+  hasReadablePrimarySave,
   buildStateAnalyzerPrompts,
+  analyzeGameStateWithAi,
 } = require('../electron/stateAnalyzer.js');
+const {
+  normalizeReleaseNotes,
+  formatUpdaterError,
+  createAppUpdater,
+} = require('../electron/updater.js');
 
 test('normalizeGameName strips trademark symbols and extra spaces', () => {
   assert.equal(normalizeGameName('Cyberpunk™ 2077®: Phantom-Liberty!'), 'Cyberpunk 2077 Phantom Liberty');
@@ -2131,6 +2162,7 @@ test('stateProfileEngine validates, executes multiple formats, and integrates wi
   });
   assert.equal(recon.engine, 'Unreal Engine');
   assert.equal(recon.steamAppId, '1234567');
+  assert.ok(recon.totalCandidateFiles >= recon.files.length);
   assert.ok(recon.files.some((f) => f.name === 'hero.sav' && f.detectedFormat === 'gvas'));
 
   const saved = saveStateProfile(
@@ -3044,5 +3076,814 @@ test('harmonizeUnrenderedRgb perceptually grades cover colors for UNRENDERED', (
   assert.equal(clamped.length, 3);
   for (const ch of clamped) {
     assert.ok(ch >= 0 && ch <= 255);
+  }
+});
+
+test('store settings preserves unrendered themePreset, minimap HUD pin, and invalidates cache on save', () => {
+  assert.equal(DEFAULT_SETTINGS.themePreset, 'unrendered');
+  assert.equal(DEFAULT_SETTINGS.gameBarPinnedWidgets.minimap, false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-store-test-'));
+  try {
+    const saved = saveSettings(
+      {
+        themePreset: 'unrendered',
+        aiAcpPermissionMode: 'auto-allow',
+        gameBarPinnedWidgets: { minimap: true, notes: true },
+      },
+      tmpDir
+    );
+    assert.equal(saved.themePreset, 'unrendered');
+    assert.equal(saved.aiAcpPermissionMode, 'auto-allow');
+    assert.equal(saved.gameBarPinnedWidgets.minimap, true);
+    assert.equal(saved.gameBarPinnedWidgets.notes, true);
+
+    const firstLoad = loadSettings(tmpDir);
+    const secondLoad = loadSettings(tmpDir);
+    assert.equal(firstLoad.themePreset, 'unrendered');
+    assert.equal(firstLoad.aiAcpPermissionMode, 'auto-allow');
+    assert.equal(firstLoad.gameBarPinnedWidgets.minimap, true);
+    assert.equal(secondLoad.themePreset, 'unrendered');
+    assert.equal(secondLoad.aiAcpPermissionMode, 'auto-allow');
+    assert.equal(secondLoad.gameBarPinnedWidgets.minimap, true);
+
+    const fallbackSaved = saveSettings(
+      { themePreset: 'unknown-theme', aiAcpPermissionMode: 'invalid-mode' },
+      tmpDir
+    );
+    assert.equal(fallbackSaved.themePreset, 'unrendered');
+    assert.equal(fallbackSaved.aiAcpPermissionMode, 'ask');
+    assert.equal(loadSettings(tmpDir).themePreset, 'unrendered');
+    assert.equal(loadSettings(tmpDir).aiAcpPermissionMode, 'ask');
+    assert.equal(loadSettings(tmpDir).gameBarPinnedWidgets.minimap, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('hasReadablePrimarySave does not let secondary config files mask binary primary saves', () => {
+  assert.equal(hasReadablePrimarySave([]), false);
+  assert.equal(
+    hasReadablePrimarySave([
+      { name: 'progress.sav', detectedFormat: 'binary' },
+      { name: 'account.sav', detectedFormat: 'binary' },
+      { name: 'user.ini', detectedFormat: 'ini' },
+      { name: 'manifest.json', detectedFormat: 'json' },
+    ]),
+    false
+  );
+  assert.equal(
+    hasReadablePrimarySave([
+      { name: 'account.sav', detectedFormat: 'binary' },
+      { name: 'progress.sav', detectedFormat: 'binary' },
+      { name: 'profile.json', detectedFormat: 'json' },
+      { name: 'stable-saves-v1.json', detectedFormat: 'json' },
+    ]),
+    false
+  );
+  assert.equal(
+    hasReadablePrimarySave([
+      { name: 'Level.sav', detectedFormat: 'zlib_gvas' },
+      { name: 'settings.ini', detectedFormat: 'ini' },
+    ]),
+    true
+  );
+  assert.equal(
+    hasReadablePrimarySave([
+      { name: 'global_data.json', detectedFormat: 'json' },
+    ]),
+    true
+  );
+});
+
+test('isGoodDirNameMatch rejects noisy or unrelated cross-game folders while preserving true matches', () => {
+  const match = (dirName, gameName, aliases = []) =>
+    isGoodDirNameMatch(
+      dirName,
+      normalizeMatchTokens(gameName),
+      gameName.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      aliases,
+      gameName
+    );
+
+  // False positives to block
+  assert.equal(match('FINAL FANTASY VII REMAKE', 'FANTASY LIFE i: The Girl Who Steals Time'), false);
+  assert.equal(match('FINAL FANTASY VII REMAKE', 'FINAL FANTASY IX'), false);
+  assert.equal(match('Black Desert', 'Crimson Desert Enhanced'), false);
+  assert.equal(match('Steam', 'Crash Team Racing Nitro-Fueled'), false);
+  assert.equal(match('Crashpad', 'Crash Team Racing Nitro-Fueled'), false);
+  assert.equal(match('Goldberg SteamEmu Saves', 'Crash Team Racing Nitro-Fueled'), false);
+  assert.equal(match('League of Legends', 'The Legend of Zelda: Breath of the Wild'), false);
+  assert.equal(match('ai.storyteller.artcraft-launcher', 'STORY OF SEASONS: A Wonderful Life'), false);
+
+  // True positives to preserve
+  assert.equal(match('Red Dead Redemption 2', 'Red Dead Redemption 2'), true);
+  assert.equal(match('The Witcher 3', 'The Witcher 3: Wild Hunt — Remastered'), true);
+  assert.equal(match('KINGDOM HEARTS III', 'KINGDOM HEARTS III + Re Mind (DLC)'), true);
+  assert.equal(match('CTR-NitroFueled-PC', 'Crash Team Racing Nitro-Fueled'), true);
+  assert.equal(match('P3R', 'Persona 3 Reload', ['P3R']), true);
+  assert.equal(match('Longshot', 'The Legend of Zelda: Ocarina of Time', ['Longshot']), true);
+});
+
+test('stateProfileEngine supports compression + anchorText/anchorHex binary_offsets and sandboxed custom_decoder', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-custom-dec-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const saveDir = path.join(tmpDir, 'saves');
+  const udDir = path.join(tmpDir, 'userdata');
+  fs.mkdirSync(saveDir, { recursive: true });
+  fs.mkdirSync(udDir, { recursive: true });
+
+  // 1. Zlib-compressed binary file with anchorText + anchorHex (negative + positive relative offsets)
+  const rawPayload = Buffer.alloc(64, 0);
+  rawPayload.writeInt32LE(42, 4); // 4 bytes before hex marker CAFEBABE at offset 8
+  Buffer.from([0xca, 0xfe, 0xba, 0xbe]).copy(rawPayload, 8);
+  Buffer.from('STAT', 'ascii').copy(rawPayload, 16);
+  rawPayload.writeInt32LE(999, 20); // +4 bytes from 'STAT'
+  fs.writeFileSync(path.join(saveDir, 'chunk.bin'), zlib.deflateSync(rawPayload));
+
+  const anchorRes = executeStateProfile({
+    version: 1,
+    gameId: 'anchor-zlib-game',
+    engine: 'Custom Bin',
+    strategy: 'save_file',
+    sourceMode: 'deep_rea',
+    saveSource: {
+      dir: saveDir,
+      filePattern: 'chunk.bin',
+      format: 'binary_offsets',
+      compression: 'zlib',
+    },
+    fields: [
+      { name: 'level', label: 'Level', anchorHex: 'CA FE BA BE', offset: '-4', valueType: 'i32' },
+      { name: 'gold', label: 'Gold', anchorText: 'STAT', offset: '0x04', valueType: 'i32', unit: 'G' },
+    ],
+  });
+  assert.equal(anchorRes.ok, true);
+  assert.equal(anchorRes.sourceMode, 'deep_rea');
+  assert.match(anchorRes.sourceLabel, /Tool Deep REA/);
+  assert.equal(anchorRes.fields.level, 42);
+  assert.equal(anchorRes.fields.gold, '999 G');
+
+  // 2. Custom XOR + bit-swap + GVAS + sibling file (like P3R) via sandboxed custom_decoder
+  const makeGvasIntProp = (name, val) => {
+    const n = Buffer.from(name + '\0', 'ascii');
+    const t = Buffer.from('IntProperty\0', 'ascii');
+    const buf = Buffer.alloc(4 + n.length + 4 + t.length + 8 + 1 + 4);
+    let o = 0;
+    buf.writeInt32LE(n.length, o); o += 4;
+    n.copy(buf, o); o += n.length;
+    buf.writeInt32LE(t.length, o); o += 4;
+    t.copy(buf, o); o += t.length;
+    buf.writeInt32LE(4, o); o += 8;
+    o += 1;
+    buf.writeInt32LE(val, o);
+    return buf;
+  };
+  const gvasPlain = Buffer.concat([Buffer.from('GVAS', 'ascii'), Buffer.alloc(16), makeGvasIntProp('PlayerLv', 55)]);
+  const key = 'SECRETKEY';
+  const encrypted = Buffer.alloc(gvasPlain.length);
+  for (let i = 0; i < gvasPlain.length; i += 1) {
+    const orig = gvasPlain[i];
+    const swapped = ((orig >> 4) & 3) | ((orig & 3) << 4) | (orig & 0xcc);
+    encrypted[i] = swapped ^ key.charCodeAt(i % key.length);
+  }
+  fs.writeFileSync(path.join(saveDir, 'slot01.sav'), encrypted);
+  fs.writeFileSync(path.join(saveDir, 'meta.json'), JSON.stringify({ chapter: 'Tartarus' }));
+
+  const decoderProfile = {
+    version: 1,
+    gameId: 'p3r-like-custom',
+    gameName: 'Custom Encrypted RPG',
+    engine: 'Unreal Custom',
+    strategy: 'save_file',
+    sourceMode: 'deep_rea',
+    summary: 'Dekripsi XOR + bit-swap dan baca GVAS + meta.json',
+    saveSource: {
+      dir: saveDir,
+      filePattern: '*.sav',
+      format: 'custom_decoder',
+      decoderCode: `
+        const key = 'SECRETKEY';
+        const out = new Uint8Array(data.length);
+        for (let i = 0; i < data.length; i += 1) {
+          const x = data[i] ^ key.charCodeAt(i % key.length);
+          out[i] = ((x >> 4) & 3) | ((x & 3) << 4) | (x & 0xcc);
+        }
+        const props = helpers.scanGvas(out);
+        const lv = props.find((p) => p.name === 'PlayerLv')?.value;
+        const meta = files['meta.json'] ? JSON.parse(helpers.toUtf8(files['meta.json'])) : {};
+        return {
+          fields: [
+            { name: 'level', label: 'Level', value: lv },
+            { name: 'chapter', label: 'Lokasi', value: meta.chapter || '' },
+          ],
+          summaryLine: 'Lv. ' + lv + ' • ' + (meta.chapter || ''),
+        };
+      `,
+    },
+  };
+  const saved = saveStateProfile(decoderProfile, udDir);
+  assert.equal(saved.ok, true);
+  const reloaded = loadStateProfile('p3r-like-custom', udDir);
+  assert.equal(reloaded.sourceMode, 'deep_rea');
+  assert.equal(reloaded.saveSource.format, 'custom_decoder');
+
+  const execCustom = executeStateProfile(reloaded);
+  assert.equal(execCustom.ok, true);
+  assert.equal(execCustom.sourceMode, 'deep_rea');
+  assert.equal(execCustom.fields.level, 55);
+  assert.equal(execCustom.fields.chapter, 'Tartarus');
+  assert.equal(execCustom.summaryLine, 'Lv. 55 • Tartarus');
+
+  // 3. Security & timeout checks for custom_decoder
+  for (const bad of [
+    'return process.env',
+    'const fs = require("fs"); return {}',
+    'return ({}).constructor.constructor("return 1")()',
+    'const x = globalThis; return {}',
+    'eval("1+1"); return {}',
+    'fetch("http://127.0.0.1"); return {}',
+    'return { a: "".__proto__ }',
+  ]) {
+    assert.equal(validateDecoderCode(bad).ok, false, `Should reject: ${bad}`);
+  }
+
+  const timeoutRes = executeStateProfile({
+    version: 1,
+    gameId: 'loop-test',
+    strategy: 'save_file',
+    saveSource: {
+      dir: saveDir,
+      filePattern: '*.sav',
+      format: 'custom_decoder',
+      decoderCode: 'while (true) {}',
+    },
+  });
+  assert.equal(timeoutRes.ok, false);
+  assert.match(timeoutRes.error, /timed out|timeout|gagal/i);
+
+  // 4. Separate fast vs deep_rea modes in analyzeGameStateWithAi
+  const fastBinaryRes = await analyzeGameStateWithAi({
+    game: { id: 'bin-only', name: 'Binary Only', installDir: saveDir, path: path.join(tmpDir, 'Bin.exe') },
+    settings: { aiProtocol: 'acp', aiProvider: 'antigravity' },
+    mode: 'fast',
+  });
+  assert.equal(fastBinaryRes.ok, false);
+  assert.equal(fastBinaryRes.needsDeepRea, true);
+  assert.match(fastBinaryRes.error, /Deep REA/i);
+
+  const nonAcpDeepRes = await analyzeGameStateWithAi({
+    game: { id: 'bin-only', name: 'Binary Only', installDir: saveDir, path: path.join(tmpDir, 'Bin.exe') },
+    settings: { aiProtocol: 'gemini', aiProvider: 'gemini' },
+    mode: 'deep_rea',
+  });
+  assert.equal(nonAcpDeepRes.ok, false);
+  assert.match(nonAcpDeepRes.error, /Antigravity ACP/i);
+
+  // 5. Saved Deep REA tool is prioritized by both Analisis AI (fast) and Deep REA
+  const savedToolGame = {
+    id: 'p3r-like-custom',
+    name: 'Custom Encrypted RPG',
+    installDir: saveDir,
+    path: path.join(tmpDir, 'CustomRpg.exe'),
+  };
+  const reusedFast = await analyzeGameStateWithAi({
+    game: savedToolGame,
+    settings: { aiProtocol: 'acp', aiProvider: 'antigravity' },
+    userDataDir: udDir,
+    mode: 'fast',
+  });
+  assert.equal(reusedFast.ok, true);
+  assert.equal(reusedFast.reusedSavedTool, true);
+  assert.equal(reusedFast.state.fields.level, 55);
+  assert.equal(reusedFast.state.fields.chapter, 'Tartarus');
+
+  const reusedDeep = await analyzeGameStateWithAi({
+    game: savedToolGame,
+    settings: { aiProtocol: 'gemini', aiProvider: 'gemini' },
+    userDataDir: udDir,
+    mode: 'deep_rea',
+  });
+  assert.equal(reusedDeep.ok, true);
+  assert.equal(reusedDeep.reusedSavedTool, true);
+  assert.equal(reusedDeep.state.fields.level, 55);
+
+  // Broken saved tool falls through cleanly instead of returning invalid cached result
+  fs.unlinkSync(path.join(saveDir, 'slot01.sav'));
+  const brokenFallback = await analyzeGameStateWithAi({
+    game: savedToolGame,
+    settings: { aiProtocol: 'acp', aiProvider: 'antigravity' },
+    userDataDir: udDir,
+    mode: 'fast',
+  });
+  assert.equal(brokenFallback.reusedSavedTool, undefined);
+});
+
+test('decoder-library: saveSharedDecoderTemplate, cross-game reuse, safety guards, and auto-seed', async (t) => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-declib-'));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const udDir = path.join(rootDir, 'userData');
+  const gameADir = path.join(rootDir, 'GameA');
+  const gameASaveDir = path.join(gameADir, 'Saved', 'SaveGames');
+  const gameBDir = path.join(rootDir, 'GameB');
+  const gameBSaveDir = path.join(gameBDir, 'Saved', 'SaveGames');
+  const gameCDir = path.join(rootDir, 'GameC');
+  const gameCSaveDir = path.join(gameCDir, 'Saved', 'SaveGames');
+  fs.mkdirSync(gameASaveDir, { recursive: true });
+  fs.mkdirSync(gameBSaveDir, { recursive: true });
+  fs.mkdirSync(gameCSaveDir, { recursive: true });
+
+  const makeCustomSav = (level) => {
+    const buf = Buffer.alloc(16);
+    buf.write('SAV1', 0, 'ascii');
+    buf[4] = level ^ 0x5a;
+    buf[5] = 0x5a;
+    return buf;
+  };
+
+  const gameASavPath = path.join(gameASaveDir, 'SaveData002.sav');
+  const gameBSavPath = path.join(gameBSaveDir, 'SaveData001.sav');
+  const gameCSavPath = path.join(gameCSaveDir, 'random.sav');
+  fs.writeFileSync(gameASavPath, makeCustomSav(42));
+  fs.writeFileSync(gameBSavPath, makeCustomSav(77));
+  fs.writeFileSync(gameCSavPath, Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06]));
+
+  const decoderCode = [
+    'if (!data || data.length < 6) return { ok: false };',
+    'if (data[0] !== 0x53 || data[1] !== 0x41 || data[2] !== 0x56 || data[3] !== 0x31) return { ok: false };',
+    'const level = data[4] ^ data[5];',
+    'return { fields: { level }, summaryLine: "Lv." + level };',
+  ].join('\n');
+
+  const profileA = {
+    gameId: 'game-a',
+    gameName: 'Game A',
+    strategy: 'save_file',
+    sourceMode: 'deep_rea',
+    summary: 'Custom XOR SAV1 save',
+    saveSource: {
+      dir: gameASaveDir,
+      filePattern: 'SaveData*.sav',
+      format: 'custom_decoder',
+      decoderCode,
+    },
+    fields: [{ name: 'level', label: 'Level', path: 'level' }],
+  };
+
+  const savedA = saveStateProfile(profileA, udDir);
+  assert.equal(savedA.ok, true);
+
+  const libRes1 = saveSharedDecoderTemplate(savedA.profile, udDir, { sampleFilePath: gameASavPath, engine: 'Unreal' });
+  assert.equal(libRes1.ok, true);
+  assert.equal(libRes1.entry.headerMagicHex, '53415631');
+  assert.equal(fs.existsSync(getDecoderLibraryPath(udDir)), true);
+
+  // Saving the exact same decoder again deduplicates instead of creating duplicates
+  const libRes2 = saveSharedDecoderTemplate(savedA.profile, udDir, { sampleFilePath: gameASavPath, engine: 'Unreal' });
+  assert.equal(libRes2.ok, true);
+  assert.equal(libRes2.total, 1);
+
+  // Add a fixed-offset binary_offsets template (no anchor) with magic '4d414731' ("MAG1")
+  const fixedProfile = {
+    gameId: 'game-fixed',
+    gameName: 'Fixed Offset Game',
+    strategy: 'save_file',
+    sourceMode: 'deep_rea',
+    saveSource: {
+      dir: gameCSaveDir,
+      filePattern: 'fixed.bin',
+      format: 'binary_offsets',
+    },
+    fields: [{ name: 'gold', label: 'Gold', offset: '0x04', valueType: 'u32', endian: 'LE' }],
+  };
+  saveSharedDecoderTemplate(fixedProfile, udDir, { headerMagicHex: '4d414731' });
+
+  // Game B (different gameId + folder, matching SAV1 binary format) reuses Game A's tool via Analisis AI
+  const gameB = { id: 'game-b', name: 'Game B', path: path.join(gameBDir, 'GameB.exe') };
+  const hitB = await analyzeGameStateWithAi({
+    game: gameB,
+    settings: { aiProtocol: 'acp', aiProvider: 'antigravity' },
+    userDataDir: udDir,
+    mode: 'fast',
+  });
+  assert.equal(hitB.ok, true);
+  assert.equal(hitB.reusedSavedTool, true);
+  assert.equal(hitB.reusedSharedDecoder, true);
+  assert.equal(hitB.originGameName, 'Game A');
+  assert.equal(hitB.state.fields.level, 77);
+  assert.equal(hitB.state.summaryLine, 'Lv.77');
+  assert.ok(loadStateProfile('game-b', udDir), 'Adapted profile should be persisted for Game B');
+
+  // Game C has unrelated DE AD BE EF binary save — must not false-match fixed binary_offsets or custom_decoder
+  const gameC = { id: 'game-c', name: 'Game C', path: path.join(gameCDir, 'GameC.exe') };
+  const reconC = {
+    engine: '',
+    files: [{ path: gameCSavPath, name: 'random.sav', size: 10 }],
+    candidateDirs: [gameCSaveDir],
+  };
+  assert.equal(tryMatchSharedDecoder(gameC, reconC, udDir), null);
+
+  // Auto-seeding from pre-existing state-profiles/*.json when decoder-library.json does not yet exist
+  const seedUdDir = path.join(rootDir, 'seedUserData');
+  saveStateProfile(savedA.profile, seedUdDir);
+  assert.equal(fs.existsSync(getDecoderLibraryPath(seedUdDir)), false);
+  const seededEntries = loadDecoderLibrary(seedUdDir);
+  assert.equal(seededEntries.length, 1);
+  assert.equal(seededEntries[0].originGameName, 'Game A');
+  assert.equal(seededEntries[0].headerMagicHex, '53415631');
+  assert.equal(fs.existsSync(getDecoderLibraryPath(seedUdDir)), true);
+});
+
+test('updater: confirmation-first update flow, dev-mode guards, formatting, and settings persistence', async (t) => {
+  // 1. Release notes normalization & friendly error formatting
+  assert.equal(
+    normalizeReleaseNotes('<p>Perbaikan <b>bug</b></p><ul><li>Auto-update</li></ul>'),
+    'Perbaikan bug\n• Auto-update'
+  );
+  const arrNotes = normalizeReleaseNotes([
+    { version: '2.5.1', note: '<p>Dukungan pustaka decoder</p>' },
+    { version: '2.5.2', note: '<p>Auto-update GitHub</p>' },
+  ]);
+  assert.match(arrNotes, /v2\.5\.1: Dukungan pustaka decoder/);
+  assert.match(arrNotes, /v2\.5\.2: Auto-update GitHub/);
+
+  assert.match(formatUpdaterError(new Error('HttpError: 404 Cannot find latest.yml')), /Belum ada rilis/i);
+  assert.match(formatUpdaterError(new Error('net::ERR_INTERNET_DISCONNECTED')), /koneksi internet/i);
+  assert.match(formatUpdaterError(new Error('HttpError: 403 rate limit exceeded')), /Batas permintaan/i);
+
+  // 2. Dev mode (isPackaged: false) skips silent checks and flags manual checks cleanly
+  const devUpdater = createAppUpdater({ currentVersion: '2.5.0', isPackaged: false });
+  const silentDev = await devUpdater.checkForUpdates({ manual: false });
+  assert.equal(silentDev.skipped, true);
+  assert.equal(devUpdater.getState().status, 'idle');
+
+  const manualDev = await devUpdater.checkForUpdates({ manual: true });
+  assert.equal(manualDev.ok, false);
+  assert.equal(manualDev.state.status, 'unsupported');
+  assert.match(manualDev.state.error, /EXE/i);
+
+  // 3. Packaged mode with mock autoUpdater enforces autoDownload=false & user confirmation
+  const mockRaw = new EventEmitter();
+  let downloadCalled = 0;
+  let quitAndInstallArgs = null;
+  let beforeInstallCalled = 0;
+  mockRaw.checkForUpdates = async () => {
+    mockRaw.emit('checking-for-update');
+    mockRaw.emit('update-available', {
+      version: '2.5.1',
+      releaseName: 'v2.5.1',
+      releaseNotes: '<p>Fitur auto-update dengan konfirmasi user.</p>',
+    });
+  };
+  mockRaw.downloadUpdate = async () => {
+    downloadCalled += 1;
+    mockRaw.emit('download-progress', { percent: 45.4, bytesPerSecond: 1024 * 1024, transferred: 450, total: 1000 });
+    mockRaw.emit('update-downloaded', { version: '2.5.1' });
+  };
+  mockRaw.quitAndInstall = (isSilent, isForceRunAfter) => {
+    quitAndInstallArgs = [isSilent, isForceRunAfter];
+  };
+
+  const events = [];
+  const pkgUpdater = createAppUpdater({
+    autoUpdater: mockRaw,
+    currentVersion: '2.5.0',
+    isPackaged: true,
+    onStateChange: (s) => events.push(s.status),
+    beforeInstall: () => {
+      beforeInstallCalled += 1;
+    },
+  });
+
+  assert.equal(mockRaw.autoDownload, false);
+  assert.equal(mockRaw.autoInstallOnAppQuit, false);
+
+  const checkRes = await pkgUpdater.checkForUpdates({ manual: true });
+  assert.equal(checkRes.ok, true);
+  assert.equal(checkRes.state.status, 'available');
+  assert.equal(checkRes.state.latestVersion, '2.5.1');
+  assert.match(checkRes.state.releaseNotes, /Fitur auto-update/);
+  assert.equal(downloadCalled, 0, 'Must wait for user confirmation before downloading');
+
+  const dlRes = await pkgUpdater.downloadUpdate();
+  assert.equal(dlRes.ok, true);
+  assert.equal(downloadCalled, 1);
+  assert.equal(dlRes.state.status, 'downloaded');
+  assert.equal(dlRes.state.progressPercent, 100);
+
+  const installRes = pkgUpdater.installUpdate();
+  assert.equal(installRes.ok, true);
+  assert.equal(beforeInstallCalled, 1);
+  assert.deepEqual(quitAndInstallArgs, [false, true]);
+  assert.equal(events.includes('available'), true);
+  assert.equal(events.includes('downloading'), true);
+  assert.equal(events.includes('downloaded'), true);
+
+  // 4. Settings store persists autoCheckUpdates (default true, explicit false kept)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-updater-store-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const defSettings = loadSettings(tmpDir);
+  assert.equal(defSettings.autoCheckUpdates, true);
+  const savedOff = saveSettings({ autoCheckUpdates: false }, tmpDir);
+  assert.equal(savedOff.autoCheckUpdates, false);
+  const reloaded = loadSettings(tmpDir);
+  assert.equal(reloaded.autoCheckUpdates, false);
+});
+
+test('Native Map Pack v2: layers, tileSpec, elevation layer resolution, and >3000 markers', () => {
+  const manyMarkers = Array.from({ length: 3505 }, (_, idx) => ({
+    id: `m-${idx}`,
+    cat: 'shrine',
+    label: `Marker ${idx}`,
+    x: (idx % 100) * 10,
+    y: idx % 3 === 0 ? 850 : idx % 3 === 1 ? 120 : -450,
+    z: (idx % 100) * 10,
+    layer: idx % 3 === 0 ? 'sky' : idx % 3 === 1 ? 'surface' : 'depths',
+  }));
+
+  const pack = sanitizeNativeMapPack({
+    label: 'TotK Hyrule v2',
+    attribution: 'ZeldaMods',
+    source: 'web-imported',
+    bounds: { minX: -5000, maxX: 5000, minZ: -4000, maxZ: 4000 },
+    tileSpec: {
+      template: 'https://objmap-totk.zeldamods.org/game_files/maptex/surface/{z}/{x}/{y}.png',
+      zoom: 3,
+      cols: 6,
+      rows: 5,
+    },
+    layers: [
+      { id: 'sky', label: 'Sky', minY: 600, maxY: 3000 },
+      { id: 'surface', label: 'Surface', minY: -150, maxY: 599 },
+      { id: 'depths', label: 'Depths', minY: -2500, maxY: -151 },
+    ],
+    markers: manyMarkers,
+  });
+
+  assert.equal(pack.schemaVersion, 2);
+  assert.equal(pack.source, 'web-imported');
+  assert.equal(pack.attribution, 'ZeldaMods');
+  assert.equal(pack.markers.length, 3505);
+  assert.equal(pack.layers.length, 3);
+  assert.equal(pack.tileSpec.template, 'https://objmap-totk.zeldamods.org/game_files/maptex/surface/{z}/{x}/{y}.png');
+
+  assert.equal(resolveLayerIdForElevation(pack, 900), 'sky');
+  assert.equal(resolveLayerIdForElevation(pack, 150), 'surface');
+  assert.equal(resolveLayerIdForElevation(pack, -500), 'depths');
+});
+
+test('webMapImporter: inspects HTML/JSON/Cloudflare, validates recipes, and compiles multi-layer GeoJSON + lookups', async () => {
+  // 1. SSRF guard rejects localhost/http
+  const badUrl = await inspectWebMapUrl('http://127.0.0.1:8080/map.json');
+  assert.equal(badUrl.ok, false);
+
+  // 2. Commercial / Cloudflare detection recommends WebView mode
+  const cfMockFetch = async () => ({
+    ok: false,
+    status: 403,
+    headers: new Map([['content-type', 'text/html'], ['cf-mitigated', 'challenge']]),
+    text: async () => '<html>Just a moment...</html>',
+  });
+  const cfRes = await inspectWebMapUrl('https://mapgenie.io/elden-ring/maps/the-lands-between', {
+    fetchImpl: cfMockFetch,
+  });
+  assert.equal(cfRes.ok, true);
+  assert.equal(cfRes.protected, true);
+  assert.equal(cfRes.recommendedMode, 'web');
+
+  // 3. HTML discovery finds Leaflet + JSON + tile template
+  const htmlMockFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Map([['content-type', 'text/html']]),
+    text: async () =>
+      '<html><script>const L_MAP="leaflet"; fetch("/data/points.json"); const t="https://tiles.example.org/{z}/{x}/{y}.png";</script></html>',
+  });
+  const htmlRes = await inspectWebMapUrl('https://openmap.example.org/totk/', {
+    fetchImpl: htmlMockFetch,
+  });
+  assert.equal(htmlRes.ok, true);
+  assert.equal(htmlRes.kind, 'html');
+  assert.equal(htmlRes.jsonCandidates.includes('https://openmap.example.org/data/points.json'), true);
+  assert.equal(htmlRes.tileCandidates.includes('https://tiles.example.org/{z}/{x}/{y}.png'), true);
+
+  // 4. Reject unsafe dot-path & local URLs in recipe validation
+  const protoRejected = validateImportRecipe({
+    label: 'Bad',
+    sources: [{ url: 'https://openmap.example.org/a.json', itemsPath: '__proto__.polluted' }],
+  });
+  assert.equal(protoRejected.ok, false);
+
+  const ssrfRejected = validateImportRecipe({
+    label: 'Bad',
+    sources: [{ url: 'https://localhost/a.json', itemsPath: 'features' }],
+  });
+  assert.equal(ssrfRejected.ok, false);
+
+  // 5. Compile multi-layer recipe with GeoJSON + lookups + auto-bounds
+  const mockData = {
+    'https://openmap.example.org/names.json': {
+      Dungeon001: 'Ukouh Shrine',
+      Dungeon002: 'Lightroot Alpha',
+    },
+    'https://openmap.example.org/points.geojson': {
+      type: 'FeatureCollection',
+      features: [
+        {
+          id: 'shr-1',
+          geometry: { type: 'Point', coordinates: [275, -910] },
+          properties: { nameKey: 'Dungeon001', y: 780, cat: 'shrine' },
+        },
+        {
+          id: 'lr-1',
+          geometry: { type: 'Point', coordinates: [-1200, 800] },
+          properties: { nameKey: 'Dungeon002', y: -420, cat: 'lightroot' },
+        },
+      ],
+    },
+  };
+  const jsonFetch = async (u) => ({
+    ok: true,
+    status: 200,
+    headers: new Map([['content-type', 'application/json']]),
+    text: async () => JSON.stringify(mockData[u]),
+  });
+
+  const recipe = {
+    label: 'TotK Open Map',
+    attribution: 'OpenMap Community',
+    sourceUrl: 'https://openmap.example.org/',
+    layers: [
+      { id: 'sky', label: 'Sky', minY: 600, maxY: 3000 },
+      { id: 'surface', label: 'Surface', minY: -150, maxY: 599 },
+      { id: 'depths', label: 'Depths', minY: -2500, maxY: -151 },
+    ],
+    lookups: [{ id: 'names', url: 'https://openmap.example.org/names.json' }],
+    sources: [
+      {
+        url: 'https://openmap.example.org/points.geojson',
+        itemsPath: 'features',
+        catField: 'properties.cat',
+        labelLookup: 'names',
+        fields: {
+          id: 'id',
+          label: 'properties.nameKey',
+          x: 'geometry.coordinates.0',
+          y: 'properties.y',
+          z: 'geometry.coordinates.1',
+        },
+      },
+    ],
+  };
+
+  const compiled = await compileWebMapRecipe(recipe, { fetchImpl: jsonFetch });
+  assert.equal(compiled.ok, true);
+  assert.equal(compiled.pack.markers.length, 2);
+  assert.equal(compiled.pack.markers[0].label, 'Ukouh Shrine');
+  assert.equal(compiled.pack.markers[0].layer, 'sky');
+  assert.equal(compiled.pack.markers[1].label, 'Lightroot Alpha');
+  assert.equal(compiled.pack.markers[1].layer, 'depths');
+  assert.ok(compiled.pack.bounds.minX < -1200 && compiled.pack.bounds.maxX > 275);
+
+  // 6. extractAiActionProposals accepts valid import_native_map_recipe and drops invalid ones
+  const { proposals } = extractAiActionProposals(
+    '```gc-action\n' +
+      JSON.stringify({ type: 'import_native_map_recipe', gameId: 'totk-1', ...recipe, reason: 'Test' }) +
+      '\n```\n```gc-action\n' +
+      JSON.stringify({ type: 'import_native_map_recipe', sources: [{ url: 'http://127.0.0.1/bad.json' }] }) +
+      '\n```'
+  );
+  assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].type, 'import_native_map_recipe');
+  assert.equal(proposals[0].gameId, 'totk-1');
+});
+
+test('Global GPS Producer: memory profile coords, custom NativeMapPack bounds, and auto-layer resolution', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-global-gps-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // Verify extractCoordsFromMemoryFields handles formatted unit strings and aliases
+  const parsedCoords = extractCoordsFromMemoryFields({
+    player_x: '500m',
+    player_y: 820,
+    player_z: '-500m',
+    player_heading: '135°',
+  });
+  assert.deepEqual(parsedCoords, { x: 500, y: 820, z: -500, headingDeg: 135, layerId: '' });
+
+  // Save a custom multi-layer NativeMapPack for a non-BotW game
+  saveCustomNativeMapPack(
+    'totk-1',
+    {
+      label: 'TotK Native',
+      bounds: { minX: -1000, maxX: 1000, minZ: -1000, maxZ: 1000 },
+      layers: [
+        { id: 'sky', label: 'Sky', minY: 600, maxY: 3000 },
+        { id: 'surface', label: 'Surface', minY: -150, maxY: 599 },
+        { id: 'depths', label: 'Depths', minY: -2500, maxY: -151 },
+      ],
+      markers: [{ id: 'm1', cat: 'shrine', label: 'Shrine 1', x: 0, z: 0, layer: 'surface' }],
+    },
+    tmpDir
+  );
+
+  const game = { id: 'totk-1', name: 'Zelda Tears of the Kingdom', path: 'C:\\Games\\TotK\\totk.exe' };
+  const updates = [];
+  const tracker = createGpsTracker({
+    userDataDir: tmpDir,
+    getGameById: (id) => (id === 'totk-1' ? game : null),
+    getActiveSessions: () => [{ id: 'totk-1', pid: 4321, startedAt: Date.now() - 20000 }],
+    onPositionUpdate: (snap) => updates.push(snap),
+    findMemoryProfile: () => ({ id: 'totk-mem', title: 'TotK Memory Profile' }),
+    readMemoryState: async () => ({
+      ok: true,
+      sourceLabel: 'TotK RAM',
+      fields: { player_x: 500, player_y: -400, player_z: -500, player_heading: 90 },
+    }),
+  });
+
+  const startRes = tracker.start('totk-1');
+  assert.equal(startRes.ok, true);
+  await new Promise((r) => setTimeout(r, 80));
+  tracker.stop('totk-1');
+
+  const liveSnap = updates.find((u) => u.source === 'live-ram');
+  assert.ok(liveSnap, 'Expected live-ram snapshot from generic memory profile');
+  assert.equal(liveSnap.position.layerId, 'depths');
+  assert.equal(liveSnap.position.mapX, 75);
+  assert.equal(liveSnap.position.mapY, 25);
+
+  // Telemetry also resolves layerId automatically from elevation
+  const telRes = tracker.ingestTelemetry({ gameId: 'totk-1', x: -500, y: 950, z: 500, headingDeg: 180 });
+  assert.equal(telRes.ok, true);
+  assert.equal(telRes.snapshot.position.layerId, 'sky');
+  assert.equal(telRes.snapshot.position.mapX, 25);
+  assert.equal(telRes.snapshot.position.mapY, 75);
+});
+
+test('computeGameBarBounds positions blade top-center and supports compact height on active and multi-monitor displays', () => {
+  const primary = computeGameBarBounds({ x: 0, y: 0, width: 1920, height: 1040 }, 464, 12, 118);
+  assert.deepEqual(primary, { x: 728, y: 12, width: 464, height: 118 });
+
+  const secondaryLeft = computeGameBarBounds({ x: -1920, y: 0, width: 1920, height: 1080 }, 764);
+  assert.deepEqual(secondaryLeft, { x: -1342, y: 12, width: 764, height: 1056 });
+
+  const narrow = computeGameBarBounds({ x: 0, y: 0, width: 640, height: 480 }, 764);
+  assert.equal(narrow.width, 616);
+  assert.equal(narrow.x, 12);
+  assert.equal(narrow.height, 456);
+});
+
+test('resolveHomeAction handles Game Bar, running game, Desktop -> Big Picture, and Big Picture exit cleanly', () => {
+  assert.equal(resolveHomeAction({ gameBarOpen: true, hasRunningGame: true, isBigPictureFocused: true }), 'close_gamebar');
+  assert.equal(resolveHomeAction({ gameBarOpen: false, hasRunningGame: true, homeOpensGameBarInGame: true }), 'open_gamebar');
+  assert.equal(
+    resolveHomeAction({ gameBarOpen: false, hasRunningGame: true, homeOpensGameBarInGame: false, openBigPictureOnHome: true }),
+    'enter_big_picture'
+  );
+  assert.equal(resolveHomeAction({ gameBarOpen: false, hasRunningGame: false, isBigPictureFocused: false, openBigPictureOnHome: true }), 'enter_big_picture');
+  assert.equal(resolveHomeAction({ gameBarOpen: false, hasRunningGame: false, isBigPictureFocused: false, openBigPictureOnHome: false }), 'focus_desktop');
+  assert.equal(resolveHomeAction({ gameBarOpen: false, hasRunningGame: false, isBigPictureFocused: true }), 'exit_big_picture');
+});
+
+test('saveSettings preserves cinema-vault themePreset and falls back on unknown preset', () => {
+  const { loadSettings, saveSettings } = require('../electron/store.js');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-store-theme-'));
+  try {
+    const savedVault = saveSettings({ themePreset: 'cinema-vault' }, tmpDir);
+    assert.equal(savedVault.themePreset, 'cinema-vault');
+    assert.equal(loadSettings(tmpDir).themePreset, 'cinema-vault');
+
+    const savedInvalid = saveSettings({ themePreset: 'unknown-preset' }, tmpDir);
+    assert.equal(savedInvalid.themePreset, 'unrendered');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('saveSettings validates and persists free-drag gameBarHudLayout positions and Pin lock states', () => {
+  const { loadSettings, saveSettings } = require('../electron/store.js');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-store-hudlayout-'));
+  try {
+    const saved = saveSettings(
+      {
+        gameBarHudLayout: {
+          performance: { x: 120.4, y: 79.8, locked: false },
+          clock: { x: 42, y: 210, locked: true },
+          invalidWidget: { x: 10, y: 20, locked: false },
+          notes: { x: 'bad', y: 10, locked: false },
+        },
+      },
+      tmpDir
+    );
+    assert.deepEqual(saved.gameBarHudLayout, {
+      performance: { x: 120, y: 80, locked: false },
+      clock: { x: 42, y: 210, locked: true },
+    });
+    assert.deepEqual(loadSettings(tmpDir).gameBarHudLayout, saved.gameBarHudLayout);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

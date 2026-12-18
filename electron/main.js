@@ -22,6 +22,11 @@ const {
 // Preserve existing library/settings across dev and packaged builds
 app.setPath('userData', path.join(app.getPath('appData'), 'game-container'));
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.exit(0);
+}
+
 const APP_USER_MODEL_ID = 'com.unrendered.launcher';
 app.setName('UNRENDERED LAUNCHER');
 if (process.platform === 'win32') {
@@ -64,7 +69,9 @@ const {
 } = require('./store');
 const {
   getCoversDir,
+  getPreviewCoversDir,
   cacheCoverFromUrl,
+  promotePreviewCoverToPermanent,
   cacheCoverFromFile,
   fetchBestMetadataAndCovers,
   ensureGameTrailer,
@@ -86,6 +93,7 @@ const { getHardwareProfile } = require('./hardwareProfile');
 const { capturePrimaryScreenJpeg } = require('./screenCapture');
 const {
   scanGameOptimizationContext,
+  scanGameOptimizationContextAsync,
   applySafeConfigPatch,
   listOptimizerBackups,
   rollbackOptimizerBackup,
@@ -112,7 +120,70 @@ const {
   importRockstarGames,
   importUbisoftGames,
   importGogGames,
+  importDecompBuddyGames,
 } = require('./importers');
+const {
+  getDecompCatalog,
+  groupCatalogByGame,
+  loadDecompGameMetadataCache,
+  saveDecompGameMetadataEntry,
+} = require('./decompCatalog');
+const { fetchRepoSnapshot, parseForgeUrl } = require('./forgeClient');
+const { analyzeDecompRepo } = require('./decompPlanner');
+const {
+  installDecompPort,
+  registerActiveJob,
+  unregisterActiveJob,
+  cancelDecompInstall,
+  checkPortUpdates,
+  listPortVersions,
+  rollbackPortVersion,
+  readPortManifest,
+} = require('./decompSetup');
+const { verifyRomAgainstRequirement } = require('./romVerifier');
+const {
+  loadRomIndex,
+  scanRomFolders,
+  matchCatalogWithRomIndex,
+  findBestRomForRequirement,
+} = require('./romIndex');
+const {
+  KNOWN_THUNDERSTORE_COMMUNITIES,
+  KNOWN_GAMEBANANA_GAMES,
+  listInstalledMods,
+  toggleMod,
+  reorderMods,
+  detectModConflicts,
+  browseGameBananaMods,
+  browseThunderstoreMods,
+  installRemoteMod,
+  addLocalModFile,
+} = require('./modManager');
+const { checkGameRuntimesLive, installWindowsRuntimes } = require('./winRuntimes');
+const {
+  inspectInstalledPortContext,
+  inspectInstalledPortContextAsync,
+  generateAiPortSetupPlan,
+  diagnosePortSetupFailure,
+  executeAiSetupAction,
+  executeAiSetupBatch,
+} = require('./decompAiAssistant');
+
+let activeDecompJobState = null;
+
+function emitDecompJobState(patch) {
+  activeDecompJobState = activeDecompJobState
+    ? { ...activeDecompJobState, ...patch, updatedAt: Date.now() }
+    : { startedAt: Date.now(), updatedAt: Date.now(), ...patch };
+  broadcastToWindows('decomp-setup-progress', activeDecompJobState);
+  return activeDecompJobState;
+}
+const {
+  expandSaveHint,
+  listSaveBackups,
+  createSaveBackup,
+  restoreSaveBackup,
+} = require('./portSaves');
 const {
   fetchFreeToGameCatalog,
   searchSteamStoreCatalog,
@@ -127,6 +198,9 @@ const {
 } = require('./downloader');
 const {
   parseNativeWindowHandle,
+  computeGameBarBounds,
+  resolveHomeAction,
+  setGameBarHelperCacheDir,
   warmUpGameBarHelper,
   getForegroundWindow,
   forceFocusWindow,
@@ -149,10 +223,11 @@ const {
   checkRuntimeAntiCheatSafety,
   isProtectedSystemProcess,
 } = require('./gameBarSystem');
-const { evaluateGameSafety } = require('./antiCheatDetector');
+const { evaluateGameSafety, evaluateGameSafetyAsync } = require('./antiCheatDetector');
 const { readGameProgressState } = require('./gameStateReader');
 const { clearMemoryAnchorCache } = require('./memoryReader');
 const { analyzeGameStateWithAi } = require('./stateAnalyzer');
+const { createDefaultAppUpdater } = require('./updater');
 const activeStateAnalyses = new Map();
 const {
   getCapturesDir,
@@ -192,13 +267,15 @@ const {
   computeWaypointNavigation,
 } = require('./nativeMapPack');
 const { createGpsTracker } = require('./gpsTracker');
+const { compileWebMapRecipe } = require('./webMapImporter');
 const {
   computeDaysSincePlayed,
   getCachedGameRecap,
   generateGameRecap,
 } = require('./gameRecap');
-const { detectGameCrashLogs, isLikelyCrashExit } = require('./crashDoctor');
+const { detectGameCrashLogs, enrichCrashReportWithRuntimes, isLikelyCrashExit } = require('./crashDoctor');
 const lastCrashReports = new Map();
+let activeRomScanController = null;
 
 const TRANSLATE_SCREEN_PROMPT =
   'Terjemahkan seluruh teks penting, dialog, menu, nama item, efek skill, atau status pada tangkapan layar ini ke Bahasa Indonesia yang natural. Jika ada istilah mekanik game, efek buff/debuff, atau stat, jelaskan maknanya secara ringkas dan anti-spoiler.';
@@ -210,12 +287,6 @@ const {
   ALLOWED_MOBILE_SETTINGS_KEYS,
   sanitizeSettingsForMobile,
 } = require('./mobileBridge');
-
-// Chromium GPU & Multi-Plane Overlay switches for locked 60fps UI + 1080p video decode
-app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
-app.commandLine.appendSwitch('enable-hardware-overlays', 'single-fullscreen,single-on-top,underlay');
-app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 
 // Must be registered before app is ready
 protocol.registerSchemesAsPrivileged([
@@ -241,15 +312,21 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow = null;
+let mainBigPictureActive = false;
 let overlayWindow = null;
 let overlayExpanded = false;
 let overlayGame = null;
 let overlayCapture = null;
 let gameBarWindow = null;
 let gameBarOpen = false;
+let gameBarTogglePromise = null;
+let pendingGameBarOpts = null;
+let gameBarOpenedAt = 0;
+let suppressGameBarBlur = false;
 let gameBarState = { initialTab: 'home', capture: null, initialPrompt: '', documentMode: '' };
 let previousForegroundHwnd = '';
 let pinnedHudWindow = null;
+let hudInteractiveActive = false;
 let recordingHudStatus = {
   recording: false,
   recSeconds: 0,
@@ -261,6 +338,13 @@ let tray = null;
 let isQuitting = false;
 let activeProgressStage = null;
 let mobileBridge = null;
+let appUpdater = null;
+let deferredWatcherTimer = null;
+let deferredRegCheckTimer = null;
+let startupPruneTimer = null;
+let startupUpdateTimer = null;
+let lastFocusPruneAt = 0;
+let focusPruneInFlight = false;
 const START_HIDDEN = process.argv.includes('--background');
 
 const MOBILE_SYNC_CHANNELS = new Set([
@@ -380,6 +464,7 @@ function buildGameBarStatePayload() {
   const wpTile = activeGame ? resolveTilePresetForGame(activeGame) : null;
   return {
     open: gameBarOpen,
+    gameBarOpen: Boolean(gameBarOpen),
     activeGame,
     runningGames,
     games: games.map((g) => ({
@@ -477,17 +562,19 @@ function syncPinnedHudWindow(settings = loadSettings()) {
   );
 
   if (!anyPinned) {
+    hudInteractiveActive = false;
     if (pinnedHudWindow && !pinnedHudWindow.isDestroyed()) {
+      pinnedHudWindow.setIgnoreMouseEvents(true, { forward: true });
       pinnedHudWindow.hide();
     }
     return;
   }
 
-  const disp = screen.getPrimaryDisplay();
-  const wa = disp?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
-  const bounds = getHudWindowBounds(settings.gameBarHudPosition || 'top-left', wa, pins);
+  const wa = getActiveDisplayWorkArea(gameBarWindow && !gameBarWindow.isDestroyed() ? gameBarWindow : null);
+  const bounds = { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
   const payload = {
     settings,
+    gameBarOpen: Boolean(gameBarOpen),
     activeGame: activeGame ? { ...activeGame, startedAt: sessions[0].startedAt } : null,
     recordingStatus: recordingHudStatus,
     activeWaypoint,
@@ -503,7 +590,7 @@ function syncPinnedHudWindow(settings = loadSettings()) {
       skipTaskbar: true,
       hasShadow: false,
       alwaysOnTop: true,
-      focusable: Boolean(pins.minimap),
+      focusable: false,
       show: false,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -516,7 +603,7 @@ function syncPinnedHudWindow(settings = loadSettings()) {
     attachWebviewSecurityGuard(pinnedHudWindow);
     pinnedHudWindow.setAlwaysOnTop(true, 'screen-saver');
     pinnedHudWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    pinnedHudWindow.setIgnoreMouseEvents(settings.gameBarHudClickThrough !== false, { forward: true });
+    pinnedHudWindow.setIgnoreMouseEvents(!hudInteractiveActive, { forward: true });
 
     pinnedHudWindow.once('ready-to-show', () => {
       if (pinnedHudWindow && !pinnedHudWindow.isDestroyed()) {
@@ -525,6 +612,7 @@ function syncPinnedHudWindow(settings = loadSettings()) {
       }
     });
     pinnedHudWindow.on('closed', () => {
+      hudInteractiveActive = false;
       pinnedHudWindow = null;
     });
 
@@ -537,19 +625,87 @@ function syncPinnedHudWindow(settings = loadSettings()) {
     }
   } else {
     pinnedHudWindow.setBounds(bounds);
-    pinnedHudWindow.setFocusable(Boolean(pins.minimap));
-    pinnedHudWindow.setIgnoreMouseEvents(settings.gameBarHudClickThrough !== false, { forward: true });
+    pinnedHudWindow.setFocusable(false);
+    pinnedHudWindow.setIgnoreMouseEvents(!hudInteractiveActive, { forward: true });
     pinnedHudWindow.setAlwaysOnTop(true, 'screen-saver');
     pinnedHudWindow.showInactive();
     pinnedHudWindow.webContents.send('hud-state-changed', payload);
   }
 }
 
-async function focusBrowserWindowStrongly(win) {
-  if (!win || win.isDestroyed()) return false;
+function getActiveDisplayWorkArea(targetWin = null) {
   try {
-    win.setAlwaysOnTop(true, 'screen-saver');
-  } catch {}
+    if (targetWin && !targetWin.isDestroyed() && targetWin.isVisible()) {
+      return screen.getDisplayMatching(targetWin.getBounds())?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
+    }
+    const pt = screen.getCursorScreenPoint();
+    return screen.getDisplayNearestPoint(pt)?.workArea || screen.getPrimaryDisplay()?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
+  } catch {
+    return { x: 0, y: 0, width: 1280, height: 720 };
+  }
+}
+
+const GAMEBAR_COMPACT_HEIGHT = 118;
+
+function resolveGameBarTabWidth(tab = 'home') {
+  if (tab === 'map') return 764;
+  if (tab === 'ai') return 540;
+  return 464;
+}
+
+function resolveGameBarInitialHeight(tab = 'home', hasDirectPayload = false, wa = { height: 720 }) {
+  if (hasDirectPayload || tab === 'map' || tab === 'ai') {
+    const maxH = Math.max(420, (Number(wa?.height) || 720) - 24);
+    return Math.min(tab === 'map' ? 760 : 740, maxH);
+  }
+  return GAMEBAR_COMPACT_HEIGHT;
+}
+
+function applyGameBarBounds(win, bounds) {
+  if (!win || win.isDestroyed() || !bounds) return;
+  try {
+    // Windows ignores setBounds width/height changes while resizable === false
+    win.setResizable(true);
+    win.setBounds(bounds);
+    win.setResizable(false);
+  } catch {
+    try {
+      win.setBounds(bounds);
+    } catch {}
+  }
+}
+
+function setGameBarBounds({ width, height } = {}) {
+  const nextWidth = Math.max(400, Math.min(900, Math.round(Number(width) || 464)));
+  const nextHeight = height == null ? null : Math.max(96, Math.min(1000, Math.round(Number(height) || GAMEBAR_COMPACT_HEIGHT)));
+  if (gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
+    applyGameBarBounds(
+      gameBarWindow,
+      computeGameBarBounds(getActiveDisplayWorkArea(gameBarWindow), nextWidth, 12, nextHeight)
+    );
+  }
+  return { width: nextWidth, height: nextHeight };
+}
+
+function setGameBarWidth(width) {
+  return setGameBarBounds({ width }).width;
+}
+
+async function hideGameBarTemporarily(delayMs = 90) {
+  if (!gameBarWindow || gameBarWindow.isDestroyed() || !gameBarOpen) return false;
+  suppressGameBarBlur = true;
+  gameBarWindow.hide();
+  await new Promise((r) => setTimeout(r, delayMs));
+  return true;
+}
+
+async function focusBrowserWindowStrongly(win, { keepAlwaysOnTop = false } = {}) {
+  if (!win || win.isDestroyed()) return false;
+  if (keepAlwaysOnTop) {
+    try {
+      win.setAlwaysOnTop(true, 'screen-saver');
+    } catch {}
+  }
   try {
     if (win.isMinimized()) win.restore();
   } catch {}
@@ -569,7 +725,29 @@ async function focusBrowserWindowStrongly(win) {
   return false;
 }
 
-async function toggleGameBar({
+async function toggleGameBar(opts = {}) {
+  if (gameBarTogglePromise) {
+    pendingGameBarOpts = opts;
+    return gameBarTogglePromise;
+  }
+  const run = async (curOpts) => {
+    try {
+      return await executeToggleGameBar(curOpts);
+    } finally {
+      if (pendingGameBarOpts) {
+        const nextOpts = pendingGameBarOpts;
+        pendingGameBarOpts = null;
+        gameBarTogglePromise = run(nextOpts);
+      } else {
+        gameBarTogglePromise = null;
+      }
+    }
+  };
+  gameBarTogglePromise = run(opts);
+  return gameBarTogglePromise;
+}
+
+async function executeToggleGameBar({
   open,
   initialTab = 'home',
   capture = null,
@@ -585,38 +763,40 @@ async function toggleGameBar({
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.hide();
     }
+    const resolvedTab = initialTab || 'home';
+    const hasDirectPayload = Boolean(capture?.base64 || initialPrompt);
+    const targetWidth = resolveGameBarTabWidth(resolvedTab);
+    const activeWa = getActiveDisplayWorkArea();
+    const targetHeight = resolveGameBarInitialHeight(resolvedTab, hasDirectPayload, activeWa);
     gameBarState = {
-      initialTab: initialTab || 'home',
+      initialTab: resolvedTab,
       capture: capture || null,
       initialPrompt: typeof initialPrompt === 'string' ? initialPrompt : '',
       documentMode: typeof documentMode === 'string' ? documentMode : '',
     };
 
     if (!wasOpen) {
-      const fg = await getForegroundWindow();
+      const fg = await getForegroundWindow(150);
       if (fg?.ok && fg.hwnd && fg.pid !== process.pid) {
         previousForegroundHwnd = fg.hwnd;
       }
-      if (!gameBarOpen) {
-        return buildGameBarStatePayload();
-      }
     }
 
-    const disp = screen.getPrimaryDisplay();
-    const wa = disp?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
+    const bounds = computeGameBarBounds(activeWa, targetWidth, 12, targetHeight);
 
     if (!gameBarWindow || gameBarWindow.isDestroyed()) {
       gameBarWindow = new BrowserWindow({
-        x: wa.x,
-        y: wa.y,
-        width: wa.width,
-        height: wa.height,
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
         frame: false,
         transparent: true,
         resizable: false,
         skipTaskbar: true,
         hasShadow: false,
         alwaysOnTop: true,
+        focusable: true,
         show: false,
         webPreferences: {
           preload: path.join(__dirname, 'preload.js'),
@@ -630,6 +810,20 @@ async function toggleGameBar({
       gameBarWindow.setAlwaysOnTop(true, 'screen-saver');
       gameBarWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
+      gameBarWindow.on('blur', () => {
+        // shortcut: clicking outside the blade hides Game Bar immediately (outside 250ms open guard & HUD drag interaction)
+        if (
+          !isQuitting &&
+          !suppressGameBarBlur &&
+          !hudInteractiveActive &&
+          !gameBarTogglePromise &&
+          gameBarOpen &&
+          Date.now() - gameBarOpenedAt > 250
+        ) {
+          toggleGameBar({ open: false, restoreFocus: false }).catch(() => {});
+        }
+      });
+
       gameBarWindow.on('close', (event) => {
         if (!isQuitting) {
           event.preventDefault();
@@ -639,14 +833,25 @@ async function toggleGameBar({
 
       gameBarWindow.once('ready-to-show', async () => {
         if (gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
-          gameBarWindow.setBounds(wa);
-          pushGameBarState();
-          await focusBrowserWindowStrongly(gameBarWindow);
-          setTimeout(() => {
-            if (gameBarOpen && gameBarWindow && !gameBarWindow.isDestroyed() && !gameBarWindow.isFocused()) {
-              focusBrowserWindowStrongly(gameBarWindow).catch(() => {});
-            }
-          }, 75);
+          suppressGameBarBlur = true;
+          try {
+            const waNow = getActiveDisplayWorkArea();
+            const freshBounds = computeGameBarBounds(
+              waNow,
+              targetWidth,
+              12,
+              resolveGameBarInitialHeight(resolvedTab, hasDirectPayload, waNow)
+            );
+            gameBarWindow.webContents.setBackgroundThrottling(false);
+            gameBarWindow.setFocusable(true);
+            applyGameBarBounds(gameBarWindow, freshBounds);
+            pushGameBarState();
+            syncPinnedHudWindow(loadSettings());
+            await focusBrowserWindowStrongly(gameBarWindow, { keepAlwaysOnTop: true });
+            gameBarOpenedAt = Date.now();
+          } finally {
+            suppressGameBarBlur = false;
+          }
         }
       });
 
@@ -666,14 +871,18 @@ async function toggleGameBar({
         });
       }
     } else {
-      gameBarWindow.setBounds(wa);
-      pushGameBarState();
-      await focusBrowserWindowStrongly(gameBarWindow);
-      setTimeout(() => {
-        if (gameBarOpen && gameBarWindow && !gameBarWindow.isDestroyed() && !gameBarWindow.isFocused()) {
-          focusBrowserWindowStrongly(gameBarWindow).catch(() => {});
-        }
-      }, 75);
+      suppressGameBarBlur = true;
+      try {
+        gameBarWindow.webContents.setBackgroundThrottling(false);
+        gameBarWindow.setFocusable(true);
+        applyGameBarBounds(gameBarWindow, bounds);
+        pushGameBarState();
+        syncPinnedHudWindow(loadSettings());
+        await focusBrowserWindowStrongly(gameBarWindow, { keepAlwaysOnTop: true });
+        gameBarOpenedAt = Date.now();
+      } finally {
+        suppressGameBarBlur = false;
+      }
     }
   } else {
     const restoreHwnd = restoreFocus ? previousForegroundHwnd : '';
@@ -682,21 +891,45 @@ async function toggleGameBar({
     gameBarState.initialPrompt = '';
     gameBarState.documentMode = '';
     if (gameBarWindow && !gameBarWindow.isDestroyed()) {
+      suppressGameBarBlur = true;
       try {
-        gameBarWindow.blur();
-      } catch {}
-      gameBarWindow.hide();
-      pushGameBarState();
+        try {
+          gameBarWindow.blur();
+        } catch {}
+        gameBarWindow.hide();
+        try {
+          gameBarWindow.setAlwaysOnTop(false);
+          gameBarWindow.setFocusable(false);
+          gameBarWindow.webContents.setBackgroundThrottling(true);
+        } catch {}
+        pushGameBarState();
+      } finally {
+        suppressGameBarBlur = false;
+      }
     }
+    hudInteractiveActive = false;
+    syncPinnedHudWindow(loadSettings());
     if (restoreHwnd) {
-      await new Promise((r) => setTimeout(r, 35));
-      await forceFocusWindow(restoreHwnd);
+      await new Promise((r) => setTimeout(r, 20));
+      const curFg = await getForegroundWindow(150);
+      if (!curFg.ok || curFg.hwnd !== restoreHwnd) {
+        await forceFocusWindow(restoreHwnd);
+      }
     }
     if (overlayWindow && !overlayWindow.isDestroyed() && loadSettings().inGameCapsuleMode !== 'hidden') {
       positionAndConfigureOverlay(false);
     }
   }
   return buildGameBarStatePayload();
+}
+
+function resolveLiveOverlayGame() {
+  const sessions = getActiveSessions();
+  if (sessions.length > 0) {
+    const live = loadGames().find((g) => g.id === sessions[0].id);
+    if (live) overlayGame = live;
+  }
+  return overlayGame;
 }
 
 function positionAndConfigureOverlay(expanded) {
@@ -733,7 +966,7 @@ function positionAndConfigureOverlay(expanded) {
   if (!overlayWindow.isDestroyed()) {
     overlayWindow.webContents.send('overlay-state-changed', {
       expanded: overlayExpanded,
-      game: overlayGame,
+      game: resolveLiveOverlayGame(),
       capture: overlayCapture,
     });
   }
@@ -753,12 +986,18 @@ function destroyInGameOverlay() {
   overlayWindow = null;
 }
 
-function isGameEligibleForOverlay(game, settings = {}) {
-  if (!game || settings.inGameAiOverlay === false || game.disableAiOverlay) return false;
+function isGameEligibleForInGameOverlay(game, settings = {}) {
+  if (!game) return false;
   if (!evaluateGameSafety(game).allowed) return false;
   const optCheck = scanGameOptimizationContext(game, settings, null);
   if (optCheck?.antiCheatProtected) return false;
   return true;
+}
+
+function isGameEligibleForOverlay(game, settings = {}) {
+  if (!settings?.aiEnabled) return false;
+  if (!game || settings.inGameAiOverlay === false || game.disableAiOverlay) return false;
+  return isGameEligibleForInGameOverlay(game, settings);
 }
 
 async function evaluateAndCacheGameSafety(gameId, { includeRuntime = false, forceDiskScan = false } = {}) {
@@ -779,7 +1018,7 @@ async function evaluateAndCacheGameSafety(gameId, { includeRuntime = false, forc
     liveRuntime = await checkRuntimeAntiCheatSafety(active?.pid || 0);
   }
 
-  const verdict = evaluateGameSafety(game, { liveRuntime, forceDiskScan });
+  const verdict = await evaluateGameSafetyAsync(game, { liveRuntime, forceDiskScan });
   const prevCacheJson = JSON.stringify(game.safetyCache || null);
   const nextCacheJson = JSON.stringify(verdict.diskSignature || null);
   const mustForceDisable = !verdict.allowed && Boolean(game.liveStateReaderEnabled);
@@ -952,34 +1191,30 @@ function applyStartupSetting(enabled) {
   }
 }
 
-function bringWindowToFront({ enterBigPicture = false } = {}) {
+function bringWindowToFront({ enterBigPicture = false, forceNativeFocus = false } = {}) {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow(false);
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  try {
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    if (typeof mainWindow.moveTop === 'function') mainWindow.moveTop();
-    mainWindow.focus();
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        try {
-          mainWindow.setAlwaysOnTop(false);
-        } catch {
-          // ignore
-        }
-      }
-    }, 160);
-  } catch {
+  if (forceNativeFocus) {
+    focusBrowserWindowStrongly(mainWindow, { keepAlwaysOnTop: false }).catch(() => {});
+  } else {
+    try {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+    } catch {}
+    mainWindow.show();
+    try {
+      if (typeof mainWindow.moveTop === 'function') mainWindow.moveTop();
+    } catch {}
     mainWindow.focus();
   }
 
   if (enterBigPicture) {
+    mainBigPictureActive = true;
     const sendHome = () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setFullScreen(true);
         mainWindow.webContents.send('controller-home-pressed', { openBigPicture: true });
       }
     };
@@ -991,9 +1226,29 @@ function bringWindowToFront({ enterBigPicture = false } = {}) {
   }
 }
 
-function rebuildTrayMenu() {
+async function toggleBigPictureWindow({ preferBigPicture = true } = {}) {
+  if (gameBarOpen) {
+    await toggleGameBar({ open: false, restoreFocus: false });
+  }
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    mainWindow.isVisible() &&
+    !mainWindow.isMinimized() &&
+    mainWindow.isFocused() &&
+    mainBigPictureActive
+  ) {
+    mainBigPictureActive = false;
+    mainWindow.setFullScreen(false);
+    mainWindow.webContents.send('controller-home-pressed', { openBigPicture: false });
+    return;
+  }
+  bringWindowToFront({ enterBigPicture: Boolean(preferBigPicture) });
+}
+
+function rebuildTrayMenu(settingsArg) {
   if (!tray || tray.isDestroyed()) return;
-  const settings = loadSettings();
+  const settings = settingsArg || loadSettings();
   const menu = Menu.buildFromTemplate([
     {
       label: 'Buka UNRENDERED LAUNCHER',
@@ -1034,45 +1289,115 @@ function rebuildTrayMenu() {
   tray.setContextMenu(menu);
 }
 
-function createSystemTray() {
+function createSystemTray(settingsArg) {
   if (tray && !tray.isDestroyed()) return;
   tray = new Tray(createTrayIcon());
   tray.setToolTip('UNRENDERED LAUNCHER • Klik untuk buka (Ctrl+Shift+G)');
   tray.on('click', () => bringWindowToFront({ enterBigPicture: false }));
-  rebuildTrayMenu();
+  rebuildTrayMenu(settingsArg);
 }
 
-function syncBackgroundServices(settings) {
+function syncBackgroundServices(
+  settings,
+  { deferWatcherMs = 0, skipRegistrySync = false, skipTrayRebuild = false } = {}
+) {
   const s = settings || loadSettings();
   applyStartupSetting(s.launchOnStartup !== false);
-    if (s.controllerHomeWake !== false) {
-    if (s.suppressXboxGameBarHome !== false) {
+  if (deferredWatcherTimer) {
+    clearTimeout(deferredWatcherTimer);
+    deferredWatcherTimer = null;
+  }
+
+  if (s.controllerHomeWake !== false) {
+    if (!skipRegistrySync && s.suppressXboxGameBarHome !== false) {
       setXboxGameBarHomeSuppressed(true).catch(() => {});
     }
-    startGamepadHomeWatcher(() => {
-      const latest = loadSettings();
-      if (getRunningIds().length > 0 && latest.homeOpensGameBarInGame !== false) {
-        toggleGameBar({ initialTab: 'home' });
-      } else {
-        bringWindowToFront({ enterBigPicture: latest.openBigPictureOnHome !== false });
-      }
-    });
+    const psCacheDir = path.join(app.getPath('userData'), 'ps-cache');
+    const startWatcherNow = () => {
+      startGamepadHomeWatcher(
+        () => {
+          const latest = loadSettings();
+          const isBigPictureFocused = Boolean(
+            mainWindow &&
+              !mainWindow.isDestroyed() &&
+              mainWindow.isVisible() &&
+              !mainWindow.isMinimized() &&
+              mainWindow.isFocused() &&
+              mainBigPictureActive
+          );
+          const action = resolveHomeAction({
+            gameBarOpen,
+            hasRunningGame: getRunningIds().length > 0,
+            homeOpensGameBarInGame: latest.homeOpensGameBarInGame !== false,
+            isBigPictureFocused,
+            openBigPictureOnHome: latest.openBigPictureOnHome !== false,
+          });
+          if (action === 'close_gamebar') {
+            toggleGameBar({ open: false }).catch(() => {});
+          } else if (action === 'open_gamebar') {
+            toggleGameBar({ open: true, initialTab: 'home' }).catch(() => {});
+          } else if (action === 'exit_big_picture') {
+            mainBigPictureActive = false;
+            mainWindow.setFullScreen(false);
+            mainWindow.webContents.send('controller-home-pressed', { openBigPicture: false });
+          } else {
+            bringWindowToFront({ enterBigPicture: action === 'enter_big_picture', forceNativeFocus: true });
+          }
+        },
+        { cacheDir: psCacheDir }
+      );
+    };
+    if (deferWatcherMs > 0) {
+      deferredWatcherTimer = setTimeout(() => {
+        deferredWatcherTimer = null;
+        startWatcherNow();
+      }, deferWatcherMs);
+    } else {
+      startWatcherNow();
+    }
   } else {
     stopGamepadHomeWatcher();
   }
-  rebuildTrayMenu();
+  if (!skipTrayRebuild) {
+    rebuildTrayMenu(s);
+  }
 }
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
-  app.quit();
-} else {
+if (gotSingleInstanceLock) {
   app.on('second-instance', () => {
     bringWindowToFront({ enterBigPicture: false });
   });
 }
 
+async function runBackgroundPrune({ force = false } = {}) {
+  const now = Date.now();
+  if (focusPruneInFlight || activeProgressStage || (!force && now - lastFocusPruneAt < 120000)) {
+    return;
+  }
+  focusPruneInFlight = true;
+  lastFocusPruneAt = now;
+  try {
+    const current = loadGames();
+    const { kept, removed, removedCount } = await pruneMissingGamesOnDisk(current);
+    if (removedCount > 0) {
+      saveGames(kept);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('library-updated', {
+          games: kept,
+          removedCount,
+          removedNames: removed.map((g) => g.name),
+        });
+      }
+    }
+  } catch {
+    // ignore background focus prune errors
+  } finally {
+    focusPruneInFlight = false;
+  }
+}
+
 function createMainWindow(startHidden = START_HIDDEN) {
+  lastFocusPruneAt = Date.now();
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 840,
@@ -1082,7 +1407,7 @@ function createMainWindow(startHidden = START_HIDDEN) {
     frame: false,
     backgroundColor: '#071801',
     icon: loadAppIcon(256),
-    show: !startHidden,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1124,59 +1449,87 @@ function createMainWindow(startHidden = START_HIDDEN) {
     }
   });
 
-  const emitWindowState = () => {
+  const emitWindowState = (eventName = '') => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('window-state-changed', {
         isMaximized: mainWindow.isMaximized(),
         isFullScreen: mainWindow.isFullScreen(),
+        leftFullScreen: eventName === 'leave-full-screen',
       });
     }
   };
 
-  mainWindow.on('maximize', emitWindowState);
-  mainWindow.on('unmaximize', emitWindowState);
-  mainWindow.on('enter-full-screen', emitWindowState);
-  mainWindow.on('leave-full-screen', emitWindowState);
+  mainWindow.on('maximize', () => emitWindowState('maximize'));
+  mainWindow.on('unmaximize', () => emitWindowState('unmaximize'));
+  mainWindow.on('enter-full-screen', () => emitWindowState('enter-full-screen'));
+  mainWindow.on('leave-full-screen', () => {
+    mainBigPictureActive = false;
+    emitWindowState('leave-full-screen');
+  });
 
+  let lastVisKey = '';
   const emitVisibility = () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const visible = mainWindow.isVisible() && !mainWindow.isMinimized();
       const focused = mainWindow.isFocused();
+      const key = `${visible}:${focused}`;
+      if (key === lastVisKey) return;
+      lastVisKey = key;
       mainWindow.webContents.send('window-visibility-changed', { visible, focused });
     }
   };
-  mainWindow.on('minimize', emitVisibility);
-  mainWindow.on('hide', emitVisibility);
-  mainWindow.on('blur', emitVisibility);
+  let focusPruneTimer = null;
+  const clearFocusPruneTimer = () => {
+    if (focusPruneTimer) {
+      clearTimeout(focusPruneTimer);
+      focusPruneTimer = null;
+    }
+  };
+  mainWindow.on('minimize', () => {
+    clearFocusPruneTimer();
+    emitVisibility();
+  });
+  mainWindow.on('hide', () => {
+    clearFocusPruneTimer();
+    emitVisibility();
+  });
+  mainWindow.on('blur', () => {
+    clearFocusPruneTimer();
+    emitVisibility();
+  });
   mainWindow.on('restore', emitVisibility);
   mainWindow.on('show', emitVisibility);
   mainWindow.on('focus', emitVisibility);
+  mainWindow.on('closed', clearFocusPruneTimer);
 
-  let lastFocusPruneAt = 0;
-  let focusPruneInFlight = false;
-  mainWindow.on('focus', async () => {
-    const now = Date.now();
-    if (focusPruneInFlight || activeProgressStage || now - lastFocusPruneAt < 5000) return;
-    focusPruneInFlight = true;
-    lastFocusPruneAt = now;
-    try {
-      const current = loadGames();
-      const { kept, removed, removedCount } = await pruneMissingGamesOnDisk(current);
-      if (removedCount > 0) {
-        saveGames(kept);
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('library-updated', {
-            games: kept,
-            removedCount,
-            removedNames: removed.map((g) => g.name),
-          });
-        }
-      }
-    } catch {
-      // ignore background focus prune errors
-    } finally {
-      focusPruneInFlight = false;
+  mainWindow.on('focus', () => {
+    clearFocusPruneTimer();
+    focusPruneTimer = setTimeout(() => {
+      focusPruneTimer = null;
+      runBackgroundPrune().catch(() => {});
+    }, 2500);
+  });
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (startupPruneTimer) {
+      clearTimeout(startupPruneTimer);
+      startupPruneTimer = null;
     }
+    startupPruneTimer = setTimeout(() => {
+      startupPruneTimer = null;
+      runBackgroundPrune({ force: true }).catch(() => {});
+    }, 3500);
+
+    if (startupUpdateTimer) {
+      clearTimeout(startupUpdateTimer);
+      startupUpdateTimer = null;
+    }
+    startupUpdateTimer = setTimeout(() => {
+      startupUpdateTimer = null;
+      if (loadSettings().autoCheckUpdates !== false) {
+        ensureAppUpdater().checkForUpdates({ manual: false }).catch(() => {});
+      }
+    }, 8000);
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -1188,15 +1541,23 @@ function createMainWindow(startHidden = START_HIDDEN) {
 
 app.whenReady().then(() => {
   // Serve cached cover images safely via gamecover://media/<filename>
-  protocol.handle('gamecover', (request) => {
+  protocol.handle('gamecover', async (request) => {
     try {
       const url = new URL(request.url);
       const rawName = url.pathname.replace(/^\/+/, '');
-      const safePath = resolveSafeCoverPath(getCoversDir(), rawName);
+      const baseDir = url.hostname === 'preview' ? getPreviewCoversDir() : getCoversDir();
+      const safePath = resolveSafeCoverPath(baseDir, rawName);
       if (!safePath || !fs.existsSync(safePath)) {
         return new Response('Not Found', { status: 404 });
       }
-      return net.fetch(pathToFileURL(safePath).href);
+      const res = await net.fetch(pathToFileURL(safePath).href);
+      const headers = new Headers(res.headers);
+      headers.set('Access-Control-Allow-Origin', '*');
+      return new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
     } catch {
       return new Response('Bad Request', { status: 400 });
     }
@@ -1248,11 +1609,33 @@ app.whenReady().then(() => {
 
   registerIpcHandlers();
   createMainWindow(START_HIDDEN);
-  createSystemTray();
   const initialSettings = loadSettings();
-  syncBackgroundServices(initialSettings);
+  createSystemTray(initialSettings);
+  setGameBarHelperCacheDir(path.join(app.getPath('userData'), 'ps-cache'));
+  syncBackgroundServices(initialSettings, {
+    deferWatcherMs: 2500,
+    skipRegistrySync: true,
+    skipTrayRebuild: true,
+  });
   syncPinnedHudWindow(initialSettings);
-  warmUpGameBarHelper();
+  if (deferredRegCheckTimer) {
+    clearTimeout(deferredRegCheckTimer);
+    deferredRegCheckTimer = null;
+  }
+  deferredRegCheckTimer = setTimeout(async () => {
+    deferredRegCheckTimer = null;
+    try {
+      const latest = loadSettings();
+      if (latest.controllerHomeWake !== false && latest.suppressXboxGameBarHome !== false) {
+        const status = await getXboxGameBarHomeStatus();
+        if (status?.gameBarControllerEnabled === true) {
+          await setXboxGameBarHomeSuppressed(true);
+        }
+      }
+    } catch {
+      // ignore background registry check errors
+    }
+  }, 5000);
   ensureMobileBridge();
   if (initialSettings.mobileCompanionEnabled) {
     mobileBridge
@@ -1266,10 +1649,10 @@ app.whenReady().then(() => {
   try {
     globalShortcut.register('CommandOrControl+Shift+G', () => {
       const s = loadSettings();
-      bringWindowToFront({ enterBigPicture: s.openBigPictureOnHome !== false });
+      toggleBigPictureWindow({ preferBigPicture: s.openBigPictureOnHome !== false }).catch(() => {});
     });
     globalShortcut.register('CommandOrControl+Shift+O', () => {
-      toggleGameBar({ initialTab: 'home' });
+      toggleGameBar({ initialTab: 'home' }).catch(() => {});
     });
     globalShortcut.register('CommandOrControl+Shift+S', async () => {
       const sessions = getActiveSessions();
@@ -1285,46 +1668,14 @@ app.whenReady().then(() => {
         message: res?.ok ? res.item?.filename || 'Berhasil disimpan' : res?.error || 'Gagal menyimpan layar.',
       });
     });
-    globalShortcut.register('CommandOrControl+Shift+A', async () => {
-      const sessions = getActiveSessions();
-      const runningId = sessions[0]?.id || '';
-      const activeRunningGame = runningId ? loadGames().find((g) => g.id === runningId) || null : null;
-      const settings = loadSettings();
-
-      if (activeRunningGame && isGameEligibleForOverlay(activeRunningGame, settings)) {
-        if (gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
-          gameBarWindow.hide();
-          await new Promise((r) => setTimeout(r, 90));
-        }
-        if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.hide();
-        const capture = await capturePrimaryScreenJpeg();
-        toggleGameBar({ open: true, initialTab: 'ai', capture });
-        return;
-      }
-
-      if (activeRunningGame && isOnlineOrAntiCheatGame(activeRunningGame)) {
-        return;
-      }
-
-      const capture = await capturePrimaryScreenJpeg();
-      bringWindowToFront({ enterBigPicture: false });
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('ai-quick-capture', capture);
-      }
-    });
-    globalShortcut.register('CommandOrControl+Shift+T', () => {
-      triggerQuickScreenTranslate().catch(() => {});
-    });
-    globalShortcut.register('CommandOrControl+Shift+B', () => {
-      triggerQuickBookTranslate().catch(() => {});
-    });
+    syncAiGlobalShortcuts(loadSettings());
     globalShortcut.register('CommandOrControl+Shift+M', () => {
       const sessions = getActiveSessions();
       const runningId = sessions[0]?.id || '';
       const activeRunningGame = runningId ? loadGames().find((g) => g.id === runningId) || null : null;
       const settings = loadSettings();
 
-      if (activeRunningGame && isGameEligibleForOverlay(activeRunningGame, settings)) {
+      if (activeRunningGame && isGameEligibleForInGameOverlay(activeRunningGame, settings)) {
         toggleGameBar({ open: true, initialTab: 'map' });
         return;
       }
@@ -1356,6 +1707,22 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (deferredWatcherTimer) {
+    clearTimeout(deferredWatcherTimer);
+    deferredWatcherTimer = null;
+  }
+  if (deferredRegCheckTimer) {
+    clearTimeout(deferredRegCheckTimer);
+    deferredRegCheckTimer = null;
+  }
+  if (startupPruneTimer) {
+    clearTimeout(startupPruneTimer);
+    startupPruneTimer = null;
+  }
+  if (startupUpdateTimer) {
+    clearTimeout(startupUpdateTimer);
+    startupUpdateTimer = null;
+  }
   if (mobileBridge) {
     mobileBridge.stop().catch(() => {});
   }
@@ -1412,23 +1779,85 @@ async function pruneMissingGamesOnDisk(games) {
   return pruneMissingGames(list, (p) => existsMap.get(String(p || '').trim()) === true);
 }
 
+const AI_GLOBAL_SHORTCUTS = [
+  'CommandOrControl+Shift+A',
+  'CommandOrControl+Shift+T',
+  'CommandOrControl+Shift+B',
+];
+
+function syncAiGlobalShortcuts(settings = {}) {
+  try {
+    if (!app?.isReady?.()) return;
+    for (const acc of AI_GLOBAL_SHORTCUTS) {
+      if (globalShortcut.isRegistered(acc)) {
+        globalShortcut.unregister(acc);
+      }
+    }
+    if (!settings?.aiEnabled) return;
+    globalShortcut.register('CommandOrControl+Shift+A', async () => {
+      const curSettings = loadSettings();
+      if (!curSettings.aiEnabled) return;
+      const sessions = getActiveSessions();
+      const runningId = sessions[0]?.id || '';
+      const activeRunningGame = runningId ? loadGames().find((g) => g.id === runningId) || null : null;
+
+      if (activeRunningGame && isGameEligibleForOverlay(activeRunningGame, curSettings)) {
+        await hideGameBarTemporarily(90);
+        if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.hide();
+        let capture;
+        try {
+          capture = await capturePrimaryScreenJpeg();
+        } finally {
+          suppressGameBarBlur = false;
+        }
+        await toggleGameBar({ open: true, initialTab: 'ai', capture });
+        return;
+      }
+
+      if (activeRunningGame && isOnlineOrAntiCheatGame(activeRunningGame)) {
+        return;
+      }
+
+      const capture = await capturePrimaryScreenJpeg();
+      bringWindowToFront({ enterBigPicture: false });
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('ai-quick-capture', capture);
+      }
+    });
+    globalShortcut.register('CommandOrControl+Shift+T', () => {
+      triggerQuickScreenTranslate().catch(() => {});
+    });
+    globalShortcut.register('CommandOrControl+Shift+B', () => {
+      triggerQuickBookTranslate().catch(() => {});
+    });
+  } catch (err) {
+    console.error('Gagal menyinkronkan shortcut global AI:', err.message);
+  }
+}
+
 async function triggerQuickScreenAiAction({ prompt, documentMode = '', mode = 'translate' } = {}) {
   const sessions = getActiveSessions();
   const runningId = sessions[0]?.id || '';
   const activeRunningGame = runningId ? loadGames().find((g) => g.id === runningId) || null : null;
   const settings = loadSettings();
 
+  if (!settings.aiEnabled) {
+    return { ok: false, error: 'Fitur AI sedang dinonaktifkan di Pengaturan.' };
+  }
+
   if (activeRunningGame && isOnlineOrAntiCheatGame(activeRunningGame)) {
     return { ok: false, blocked: true, error: 'Dinonaktifkan otomatis untuk game online/anti-cheat.' };
   }
 
-  if (gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
-    gameBarWindow.hide();
-    await new Promise((r) => setTimeout(r, 90));
-  }
+  await hideGameBarTemporarily(90);
   if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.hide();
 
-  const capture = await capturePrimaryScreenJpeg();
+  let capture;
+  try {
+    capture = await capturePrimaryScreenJpeg();
+  } finally {
+    suppressGameBarBlur = false;
+  }
   if (!capture?.ok) {
     broadcastToWindows('gamebar-toast', {
       ok: false,
@@ -1487,7 +1916,7 @@ async function handleLaunchGame(gameId) {
     game,
     settings,
     mainWindow,
-    ({ id, pid, addedMinutes, lastPlayedAt, durationSec, startedAt, exitCode, forceClosed }) => {
+    async ({ id, pid, addedMinutes, lastPlayedAt, durationSec, startedAt, exitCode, forceClosed }) => {
       const latest = loadGames();
       const idx = latest.findIndex((g) => g.id === id);
       let endedGame = game;
@@ -1510,19 +1939,23 @@ async function handleLaunchGame(gameId) {
 
       if (isLikelyCrashExit({ durationSec, exitCode, forceClosed })) {
         try {
-          const report = detectGameCrashLogs(endedGame, {
+          const baseReport = detectGameCrashLogs(endedGame, {
             startedAt,
             durationSec,
             exitCode,
             forceClosed,
           });
-          if (report?.hasLog || (typeof exitCode === 'number' && exitCode !== 0) || durationSec < 45) {
+          const report = await enrichCrashReportWithRuntimes(baseReport, endedGame);
+          if (report?.hasLog || report?.missingRuntimes?.length > 0 || (typeof exitCode === 'number' && exitCode !== 0) || durationSec < 45) {
             lastCrashReports.set(id, report);
             broadcastToWindows('game-crash-detected', report);
+            const aiOn = Boolean(loadSettings().aiEnabled);
             broadcastToWindows('gamebar-toast', {
               ok: false,
               title: 'Crash Doctor',
-              message: `${endedGame.name} berhenti tak terduga (${durationSec}d). Klik Diagnosa AI.`,
+              message: aiOn
+                ? `${endedGame.name} berhenti tak terduga (${durationSec}d). Klik Diagnosa AI.`
+                : `${endedGame.name} berhenti tak terduga (${durationSec}d). Buka halaman game untuk melihat log.`,
             });
           }
         } catch {
@@ -1535,6 +1968,7 @@ async function handleLaunchGame(gameId) {
     createOrShowInGameOverlay(game, { expanded: false });
   }
   if (res?.success) {
+    warmUpGameBarHelper();
     pushGameBarState();
     syncPinnedHudWindow(settings);
     if (evaluateGameSafety(game).allowed) {
@@ -1700,6 +2134,7 @@ async function handleAnalyzeGameState(gameId, opts = {}) {
       userDataDir: app.getPath('userData'),
       pid: active?.pid || 0,
       mode: String(opts?.mode || 'auto'),
+      force: Boolean(opts?.force),
       getPermissionMode: () => loadSettings().aiAcpPermissionMode || 'read-only',
       onProgress: (payload) => {
         broadcastToWindows('state-analysis-progress', payload);
@@ -1717,6 +2152,38 @@ async function handleAnalyzeGameState(gameId, opts = {}) {
   } finally {
     activeStateAnalyses.delete(gameId);
   }
+}
+
+const activeAiRuns = new Map();
+
+function buildAiChatState(gameId) {
+  const key = String(gameId || 'global').trim() || 'global';
+  const messages = loadAiChat(key);
+  const run = activeAiRuns.get(key) || null;
+  return {
+    messages,
+    activeRun: run
+      ? {
+          requestId: run.requestId,
+          streamingText: run.streamingText,
+          toolSteps: [...run.toolSteps],
+          pendingPermissions: [...run.pendingPermissions],
+        }
+      : null,
+  };
+}
+
+function handleAiClearChat(gameId) {
+  const key = String(gameId || 'global').trim() || 'global';
+  const running = activeAiRuns.get(key);
+  activeAiRuns.delete(key);
+  if (running?.requestId) {
+    abortAiRequest(running.requestId);
+  }
+  resetAcpSession(key);
+  const cleared = clearAiChat(key);
+  broadcastToWindows('ai-stream-event', { chatKey: key, type: 'cleared' });
+  return cleared;
 }
 
 function handleAiRespondPermission(payload = {}) {
@@ -1786,6 +2253,15 @@ async function handleAiSendMessage(payload = {}) {
     createdAt: new Date().toISOString(),
   };
   const nextHistory = [...existingHistory, userMessage];
+  saveAiChat(chatKey, nextHistory);
+
+  const runState = {
+    requestId,
+    streamingText: '',
+    toolSteps: [],
+    pendingPermissions: [],
+  };
+  activeAiRuns.set(chatKey, runState);
 
   const extraPaths = attachedPath ? [attachedPath] : [];
   const allowedRoots = getGameInspectionRoots(focusGame, settings, extraPaths);
@@ -1857,6 +2333,22 @@ async function handleAiSendMessage(payload = {}) {
       documentMode,
       getPermissionMode: () => loadSettings().aiAcpPermissionMode || 'ask',
       onToolEvent: (toolEvt) => {
+        if (activeAiRuns.get(chatKey) === runState) {
+          const evId = toolEvt.id || '';
+          const idx = evId ? runState.toolSteps.findIndex((item) => item.id && item.id === evId) : -1;
+          if (idx >= 0) {
+            runState.toolSteps[idx] = {
+              ...runState.toolSteps[idx],
+              label: toolEvt.label || runState.toolSteps[idx].label,
+              status: toolEvt.status || runState.toolSteps[idx].status,
+            };
+          } else {
+            runState.toolSteps = [
+              ...runState.toolSteps.slice(-5),
+              { id: evId, label: toolEvt.label, status: toolEvt.status },
+            ];
+          }
+        }
         broadcastToWindows('ai-stream-event', {
           requestId,
           chatKey,
@@ -1867,6 +2359,15 @@ async function handleAiSendMessage(payload = {}) {
         });
       },
       onPermissionRequest: (perm) => {
+        if (activeAiRuns.get(chatKey) === runState && perm.permissionId) {
+          if (!runState.pendingPermissions.some((p) => p.permissionId === perm.permissionId)) {
+            runState.pendingPermissions.push({
+              permissionId: perm.permissionId,
+              toolCall: perm.toolCall || {},
+              options: Array.isArray(perm.options) ? perm.options : [],
+            });
+          }
+        }
         broadcastToWindows('ai-stream-event', {
           requestId,
           chatKey,
@@ -1877,6 +2378,11 @@ async function handleAiSendMessage(payload = {}) {
         });
       },
       onPermissionResolved: (permissionId) => {
+        if (activeAiRuns.get(chatKey) === runState && permissionId) {
+          runState.pendingPermissions = runState.pendingPermissions.filter(
+            (p) => p.permissionId !== permissionId
+          );
+        }
         broadcastToWindows('ai-stream-event', {
           requestId,
           chatKey,
@@ -1885,6 +2391,9 @@ async function handleAiSendMessage(payload = {}) {
         });
       },
       onResetStream: () => {
+        if (activeAiRuns.get(chatKey) === runState) {
+          runState.streamingText = '';
+        }
         broadcastToWindows('ai-stream-event', {
           requestId,
           chatKey,
@@ -1892,6 +2401,9 @@ async function handleAiSendMessage(payload = {}) {
         });
       },
       onDelta: (chunk) => {
+        if (activeAiRuns.get(chatKey) === runState) {
+          runState.streamingText += chunk || '';
+        }
         broadcastToWindows('ai-stream-event', {
           requestId,
           chatKey,
@@ -1900,6 +2412,11 @@ async function handleAiSendMessage(payload = {}) {
         });
       },
     });
+
+    const clearedMidRun = activeAiRuns.get(chatKey) !== runState;
+    if (clearedMidRun) {
+      return { ok: true, requestId, messages: loadAiChat(chatKey), assistantMessage: null };
+    }
 
     let loreEntry = null;
     if (documentMode === 'full_document' && !result.aborted && result.text && result.text.trim().length >= 80) {
@@ -1931,6 +2448,9 @@ async function handleAiSendMessage(payload = {}) {
     };
     const savedMessages = saveAiChat(chatKey, [...nextHistory, assistantMessage]);
 
+    if (activeAiRuns.get(chatKey) === runState) {
+      activeAiRuns.delete(chatKey);
+    }
     broadcastToWindows('ai-stream-event', {
       requestId,
       chatKey,
@@ -1939,6 +2459,9 @@ async function handleAiSendMessage(payload = {}) {
     });
     return { ok: true, requestId, messages: savedMessages, assistantMessage };
   } catch (err) {
+    if (activeAiRuns.get(chatKey) === runState) {
+      activeAiRuns.delete(chatKey);
+    }
     const errMsg = err?.message || 'Gagal menghubungi layanan AI.';
     broadcastToWindows('ai-stream-event', {
       requestId,
@@ -1947,6 +2470,10 @@ async function handleAiSendMessage(payload = {}) {
       error: errMsg,
     });
     return { ok: false, requestId, error: errMsg };
+  } finally {
+    if (activeAiRuns.get(chatKey) === runState) {
+      activeAiRuns.delete(chatKey);
+    }
   }
 }
 
@@ -2206,6 +2733,29 @@ async function handleAiApplyAction(action = {}) {
     };
   }
 
+  if (action.type === 'import_native_map_recipe') {
+    const targetGameId = String(gameId || '').trim() || 'global';
+    const userDataDir = app.getPath('userData');
+    const compiled = await compileWebMapRecipe(action);
+    if (!compiled.ok) {
+      return { ok: false, error: compiled.error || 'Gagal mengompilasi resep peta web.' };
+    }
+    const savedPack = saveCustomNativeMapPack(targetGameId, compiled.pack, userDataDir);
+    if (!savedPack.ok) {
+      return { ok: false, error: savedPack.error || 'Gagal menyimpan paket peta native.' };
+    }
+    const firstLayerId = savedPack.pack.layers?.[0]?.id || '';
+    saveGameMapConfig(targetGameId, { mode: 'native', activeLayerId: firstLayerId }, userDataDir);
+    const bundle = await handleGetGameMapBundle(targetGameId);
+    broadcastToWindows('map-config-updated', bundle);
+    syncPinnedHudWindow(loadSettings());
+    return {
+      ok: true,
+      bundle,
+      message: `Peta Native "${savedPack.pack.label}" (${savedPack.pack.markers.length} marker) berhasil diimpor dari resep web.`,
+    };
+  }
+
   return { ok: false, error: 'Jenis aksi tidak dikenali.' };
 }
 
@@ -2327,9 +2877,6 @@ async function handleSaveGameMapConfig({ gameId = 'global', partial = {} } = {})
 async function handleOpenMainLauncher({ enterBigPicture = false } = {}) {
   await toggleGameBar({ open: false, restoreFocus: false });
   bringWindowToFront({ enterBigPicture: Boolean(enterBigPicture) });
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    focusBrowserWindowStrongly(mainWindow).catch(() => {});
-  }
   return true;
 }
 
@@ -2379,15 +2926,17 @@ function handleGetQuickSettings() {
 }
 
 async function handleCaptureTakeScreenshot({ gameName } = {}) {
-  let wasOpen = false;
-  if (gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
-    wasOpen = true;
-    gameBarWindow.hide();
-    await new Promise((r) => setTimeout(r, 90));
-  }
-  const res = await captureFullScreenshot({ gameName: gameName || 'Desktop', settings: loadSettings() });
-  if (wasOpen && gameBarWindow && !gameBarWindow.isDestroyed()) {
-    await focusBrowserWindowStrongly(gameBarWindow);
+  const wasOpen = await hideGameBarTemporarily(90);
+  let res;
+  try {
+    res = await captureFullScreenshot({ gameName: gameName || 'Desktop', settings: loadSettings() });
+    if (wasOpen && gameBarWindow && !gameBarWindow.isDestroyed() && gameBarOpen) {
+      gameBarWindow.setFocusable(true);
+      await focusBrowserWindowStrongly(gameBarWindow, { keepAlwaysOnTop: true });
+      gameBarOpenedAt = Date.now();
+    }
+  } finally {
+    suppressGameBarBlur = false;
   }
   broadcastToWindows('gamebar-toast', {
     ok: Boolean(res?.ok),
@@ -2412,6 +2961,20 @@ function handleMobileSaveSettings(partial = {}) {
   return sanitizeSettingsForMobile(saved);
 }
 
+function ensureAppUpdater() {
+  if (appUpdater) return appUpdater;
+  appUpdater = createDefaultAppUpdater({
+    app,
+    onStateChange: (state) => {
+      broadcastToWindows('updater-state-changed', state);
+    },
+    beforeInstall: () => {
+      isQuitting = true;
+    },
+  });
+  return appUpdater;
+}
+
 function ensureMobileBridge() {
   if (mobileBridge) return mobileBridge;
   mobileBridge = createMobileBridge({
@@ -2427,11 +2990,8 @@ function ensureMobileBridge() {
       broadcastToWindows('mobile-status-changed', status);
     },
     rpcHandlers: {
-      aiLoadChat: (gameId) => loadAiChat(gameId),
-      aiClearChat: (gameId) => {
-        resetAcpSession(gameId || 'global');
-        return clearAiChat(gameId);
-      },
+      aiLoadChat: (gameId) => buildAiChatState(gameId),
+      aiClearChat: (gameId) => handleAiClearChat(gameId),
       aiSendMessage: (payload) => handleAiSendMessage(payload || {}),
       aiAbort: (requestId) => abortAiRequest(requestId),
       aiRespondPermission: (payload) => handleAiRespondPermission(payload || {}),
@@ -2529,7 +3089,9 @@ function registerIpcHandlers() {
 
   ipcMain.handle('window:setFullscreen', (_event, flag) => {
     if (!mainWindow) return false;
-    mainWindow.setFullScreen(Boolean(flag));
+    const next = Boolean(flag);
+    mainBigPictureActive = next;
+    mainWindow.setFullScreen(next);
     return mainWindow.isFullScreen();
   });
 
@@ -2540,15 +3102,7 @@ function registerIpcHandlers() {
   }));
 
   // Library CRUD
-  ipcMain.handle('library:load', async () => {
-    const games = loadGames();
-    const { kept, removedCount } = await pruneMissingGamesOnDisk(games);
-    if (removedCount > 0) {
-      saveGames(kept);
-      return kept;
-    }
-    return games;
-  });
+  ipcMain.handle('library:load', () => loadGames());
 
   ipcMain.handle('library:pruneMissing', async () => {
     const games = loadGames();
@@ -2707,6 +3261,7 @@ function registerIpcHandlers() {
   ipcMain.handle('library:importRockstar', () => runSourceImporter(importRockstarGames));
   ipcMain.handle('library:importUbisoft', () => runSourceImporter(importUbisoftGames));
   ipcMain.handle('library:importGog', () => runSourceImporter(importGogGames));
+  ipcMain.handle('library:importDecompBuddy', () => runSourceImporter(importDecompBuddyGames));
 
   ipcMain.handle('library:scanEmulator', async (_event, profile) => {
     const settings = loadSettings();
@@ -3001,13 +3556,20 @@ function registerIpcHandlers() {
     const prev = loadSettings();
     const saved = saveSettings(partial);
     if (
+      prev.aiEnabled !== saved.aiEnabled ||
       prev.aiProtocol !== saved.aiProtocol ||
       prev.aiAcpCommand !== saved.aiAcpCommand ||
       prev.aiAcpArgs !== saved.aiAcpArgs
     ) {
       shutdownAcpClient();
     }
-    if (prev.suppressXboxGameBarHome !== saved.suppressXboxGameBarHome) {
+    if (prev.aiEnabled !== saved.aiEnabled) {
+      syncAiGlobalShortcuts(saved);
+    }
+    if (
+      prev.suppressXboxGameBarHome !== saved.suppressXboxGameBarHome ||
+      prev.controllerHomeWake !== saved.controllerHomeWake
+    ) {
       setXboxGameBarHomeSuppressed(saved.suppressXboxGameBarHome !== false && saved.controllerHomeWake !== false).catch(
         () => {}
       );
@@ -3015,7 +3577,7 @@ function registerIpcHandlers() {
     syncBackgroundServices(saved);
     syncPinnedHudWindow(saved);
     pushGameBarState();
-    if (saved.inGameAiOverlay === false || saved.inGameCapsuleMode === 'hidden') {
+    if (!saved.aiEnabled || saved.inGameAiOverlay === false || saved.inGameCapsuleMode === 'hidden') {
       destroyInGameOverlay();
     } else if (prev.inGameCapsuleMode !== saved.inGameCapsuleMode && overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.webContents.send('overlay-state-changed', {
@@ -3211,11 +3773,8 @@ function registerIpcHandlers() {
 
   ipcMain.handle('ai:testConnection', (_event, cfg) => testAiConnection(mergeAiConfigWithSaved(cfg)));
   ipcMain.handle('ai:listModels', (_event, cfg) => listAiModels(mergeAiConfigWithSaved(cfg)));
-  ipcMain.handle('ai:loadChat', (_event, gameId) => loadAiChat(gameId));
-  ipcMain.handle('ai:clearChat', (_event, gameId) => {
-    resetAcpSession(gameId || 'global');
-    return clearAiChat(gameId);
-  });
+  ipcMain.handle('ai:loadChat', (_event, gameId) => buildAiChatState(gameId));
+  ipcMain.handle('ai:clearChat', (_event, gameId) => handleAiClearChat(gameId));
   ipcMain.handle('ai:abort', (_event, requestId) => abortAiRequest(requestId));
   ipcMain.handle('ai:respondPermission', (_event, payload) => handleAiRespondPermission(payload || {}));
   ipcMain.handle('ai:acpLogin', (_event, cfg) => launchAcpLoginTerminal(mergeAiConfigWithSaved(cfg)));
@@ -3281,11 +3840,12 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('game:checkCrashLogs', (_event, gameId) => {
+  ipcMain.handle('game:checkCrashLogs', async (_event, gameId) => {
     const game = loadGames().find((g) => g.id === gameId);
     if (!game) return { ok: false, detected: false, hasLog: false, error: 'Game tidak ditemukan.' };
-    const report = detectGameCrashLogs(game, { manual: true });
-    if (report?.hasLog) {
+    const baseReport = detectGameCrashLogs(game, { manual: true });
+    const report = await enrichCrashReportWithRuntimes(baseReport, game);
+    if (report?.hasLog || report?.missingRuntimes?.length > 0) {
       lastCrashReports.set(game.id, report);
     }
     return report;
@@ -3301,11 +3861,12 @@ function registerIpcHandlers() {
 
   ipcMain.handle('overlay:getState', () => ({
     expanded: overlayExpanded,
-    game: overlayGame,
+    game: resolveLiveOverlayGame(),
     capture: overlayCapture,
   }));
 
   ipcMain.handle('overlay:setExpanded', async (_event, { expanded, captureScreen } = {}) => {
+    const liveGame = resolveLiveOverlayGame();
     if (expanded && captureScreen) {
       if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.hide();
       await new Promise((r) => setTimeout(r, 90));
@@ -3315,7 +3876,7 @@ function registerIpcHandlers() {
       overlayCapture = null;
     }
     positionAndConfigureOverlay(Boolean(expanded));
-    return { expanded: overlayExpanded, game: overlayGame, capture: overlayCapture };
+    return { expanded: overlayExpanded, game: liveGame, capture: overlayCapture };
   });
 
   ipcMain.handle('overlay:openSettings', () => {
@@ -3332,7 +3893,7 @@ function registerIpcHandlers() {
     const game = loadGames().find((g) => g.id === gameId);
     if (!game) return null;
     const hw = await getHardwareProfile();
-    return scanGameOptimizationContext(game, settings, hw);
+    return scanGameOptimizationContextAsync(game, settings, hw);
   });
 
   ipcMain.handle('optimizer:listBackups', (_event, gameId) => listOptimizerBackups(gameId));
@@ -3342,6 +3903,8 @@ function registerIpcHandlers() {
   ipcMain.handle('gamebar:getState', () => buildGameBarStatePayload());
   ipcMain.handle('gamebar:toggle', (_event, opts) => toggleGameBar(opts || {}));
   ipcMain.handle('gamebar:close', () => toggleGameBar({ open: false }));
+  ipcMain.handle('gamebar:setWidth', (_event, width) => setGameBarWidth(width));
+  ipcMain.handle('gamebar:setBounds', (_event, opts) => setGameBarBounds(opts || {}));
   ipcMain.handle('gamebar:openMainLauncher', (_event, opts) => handleOpenMainLauncher(opts || {}));
   ipcMain.handle('gamebar:forceCloseGame', (_event, gameId) => handleForceCloseGame(gameId));
   ipcMain.handle('gamebar:quickTranslate', () => triggerQuickScreenTranslate());
@@ -3373,9 +3936,9 @@ function registerIpcHandlers() {
     return saved;
   });
   ipcMain.handle('hud:setInteractive', (_event, interactive) => {
+    hudInteractiveActive = Boolean(interactive);
     if (!pinnedHudWindow || pinnedHudWindow.isDestroyed()) return false;
-    const shouldIgnore = interactive ? false : loadSettings().gameBarHudClickThrough !== false;
-    pinnedHudWindow.setIgnoreMouseEvents(shouldIgnore, { forward: true });
+    pinnedHudWindow.setIgnoreMouseEvents(!hudInteractiveActive, { forward: true });
     return true;
   });
   ipcMain.handle('gamebar:setRecordingStatus', (_event, status = {}) => {
@@ -3436,6 +3999,24 @@ function registerIpcHandlers() {
   ipcMain.handle('map:getBundle', (_event, gameId) => handleGetGameMapBundle(gameId));
   ipcMain.handle('map:saveConfig', (_event, opts) => handleSaveGameMapConfig(opts || {}));
   ipcMain.handle('map:getNativePack', (_event, gameId, opts) => handleGetNativeMapPack(gameId, opts));
+  ipcMain.handle('map:importRecipe', async (_event, { gameId, recipe } = {}) => {
+    const targetGameId = String(gameId || '').trim() || 'global';
+    const userDataDir = app.getPath('userData');
+    const compiled = await compileWebMapRecipe(recipe);
+    if (!compiled.ok) {
+      return { ok: false, error: compiled.error || 'Gagal mengompilasi resep peta web.' };
+    }
+    const savedPack = saveCustomNativeMapPack(targetGameId, compiled.pack, userDataDir);
+    if (!savedPack.ok) {
+      return { ok: false, error: savedPack.error || 'Gagal menyimpan paket peta native.' };
+    }
+    const firstLayerId = savedPack.pack.layers?.[0]?.id || '';
+    saveGameMapConfig(targetGameId, { mode: 'native', activeLayerId: firstLayerId }, userDataDir);
+    const bundle = await handleGetGameMapBundle(targetGameId);
+    broadcastToWindows('map-config-updated', bundle);
+    syncPinnedHudWindow(loadSettings());
+    return { ok: true, bundle, pack: savedPack.pack };
+  });
   ipcMain.handle('gps:getState', (_event, gameId) => gpsTracker.getSnapshot(gameId));
   ipcMain.handle('gps:start', (_event, gameId) => {
     const res = gpsTracker.start(gameId);
@@ -3506,4 +4087,769 @@ function registerIpcHandlers() {
   ipcMain.handle('mobile:revokeSessions', (_event, sessionId) =>
     ensureMobileBridge().revokeSessions(sessionId)
   );
+
+  // Auto Updater (GitHub Releases with user confirmation)
+  ipcMain.handle('updater:getState', () => ensureAppUpdater().getState());
+  ipcMain.handle('updater:check', () => ensureAppUpdater().checkForUpdates({ manual: true }));
+  ipcMain.handle('updater:download', () => ensureAppUpdater().downloadUpdate());
+  ipcMain.handle('updater:install', () => ensureAppUpdater().installUpdate());
+
+  // Decomp & Recomp Hub
+  function buildDecompCatalogResponse(res) {
+    const romIndex = loadRomIndex();
+    const romMatches = matchCatalogWithRomIndex(res.items || [], romIndex);
+    const metaCache = loadDecompGameMetadataCache();
+    const games = groupCatalogByGame(res.items || [], metaCache, res.gamesMeta || {});
+    const gameRomMatches = {};
+    for (const g of games) {
+      const matchedRepo = (g.repos || []).find((r) => romMatches[r.id]?.playable);
+      if (matchedRepo) {
+        gameRomMatches[g.gameKey] = romMatches[matchedRepo.id];
+      }
+    }
+    return { ...res, games, romMatches, gameRomMatches };
+  }
+
+  ipcMain.handle('decomp:getCatalog', async (_event, opts = {}) => {
+    const settings = loadSettings();
+    const res = await getDecompCatalog({
+      forceRefresh: Boolean(opts?.forceRefresh),
+      catalogUrl: settings.decompCatalogUrl || '',
+    });
+    return buildDecompCatalogResponse(res);
+  });
+
+  ipcMain.handle('decomp:refreshCatalog', async () => {
+    const settings = loadSettings();
+    const res = await getDecompCatalog({
+      forceRefresh: true,
+      catalogUrl: settings.decompCatalogUrl || '',
+    });
+    return buildDecompCatalogResponse(res);
+  });
+
+  ipcMain.handle('decomp:fetchGameMetadata', async (_event, opts = {}) => {
+    const title = String(opts?.title || '').trim();
+    const gameKey = String(opts?.gameKey || '').trim().toLowerCase();
+    const consoleName = String(opts?.consoleName || '').trim();
+    const year = Number.isFinite(Number(opts?.year)) && Number(opts?.year) > 1970 ? Number(opts.year) : null;
+    if (!title || !gameKey) return { ok: false, error: 'Judul game tidak valid.' };
+
+    if (!opts?.force) {
+      const cache = loadDecompGameMetadataCache();
+      const cached = cache[gameKey];
+      if (cached) {
+        if (!cached.notFound) {
+          return { ok: true, fromCache: true, ...cached };
+        }
+        const age = Date.now() - Date.parse(cached.fetchedAt || '');
+        if (Number.isFinite(age) && age < 7 * 24 * 60 * 60 * 1000) {
+          return { ok: true, fromCache: true, ...cached };
+        }
+      }
+    }
+
+    try {
+      const settings = loadSettings();
+      const meta = await fetchBestMetadataAndCovers(
+        { name: title, source: 'recomp', consoleName, year },
+        settings,
+        { forceCover: true, previewCache: true }
+      );
+      const hasUseful = Boolean(
+        meta && (meta.cover || meta.metadata?.description || meta.metadata?.genres?.length)
+      );
+      if (!hasUseful) {
+        const notFoundEntry = {
+          gameKey,
+          igdbId: '',
+          matchedName: '',
+          cover: '',
+          hero: '',
+          logo: '',
+          metadata: null,
+          notFound: true,
+          fetchedAt: new Date().toISOString(),
+        };
+        saveDecompGameMetadataEntry(gameKey, notFoundEntry);
+        return { ok: true, fromCache: false, ...notFoundEntry };
+      }
+      const entry = {
+        gameKey,
+        igdbId: meta?.igdbId || '',
+        matchedName: meta?.matchedName || title,
+        cover: meta?.cover || '',
+        hero: meta?.hero || '',
+        logo: meta?.logo || '',
+        metadata: meta?.metadata || null,
+        fetchedAt: new Date().toISOString(),
+      };
+      saveDecompGameMetadataEntry(gameKey, entry);
+      return { ok: true, fromCache: false, ...entry };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal mengambil metadata dari API.' };
+    }
+  });
+
+  ipcMain.handle('decomp:inspectRepo', async (_event, repoUrl) => {
+    const ref = parseForgeUrl(repoUrl);
+    if (!ref) return { ok: false, error: 'URL repositori tidak valid.' };
+    const settings = loadSettings();
+    const snapshot = await fetchRepoSnapshot(ref, { token: settings.githubToken || '' });
+    return { ok: true, snapshot };
+  });
+
+  ipcMain.handle('decomp:analyzeRepo', async (_event, opts = {}) => {
+    try {
+      const settings = loadSettings();
+      const res = await analyzeDecompRepo({
+        repoUrl: opts?.repoUrl || '',
+        catalogItem: opts?.catalogItem || null,
+        useAi: opts?.useAi !== false,
+        forceRefresh: Boolean(opts?.forceRefresh),
+        settings,
+      });
+      const romIndex = loadRomIndex();
+      const sharedKeys = settings.sharedKeys && typeof settings.sharedKeys === 'object' ? settings.sharedKeys : {};
+      const autoMatchedRoms = (res.plan?.requiredFiles || []).map((req) => {
+        const romMatch = findBestRomForRequirement(romIndex, req, res.plan?.title, res.plan?.console);
+        if (romMatch) return romMatch;
+        const sharedId =
+          req.shared ||
+          (req.kind === 'bios' && Array.isArray(req.acceptedFormats) && req.acceptedFormats.includes('.keys')
+            ? req.id === 'title_keys' || /title\.keys/i.test(req.label || '')
+              ? 'switch.title-keys'
+              : 'switch.prod-keys'
+            : '');
+        const savedKeyPath = sharedId ? sharedKeys[sharedId] : '';
+        if (savedKeyPath && fs.existsSync(savedKeyPath)) {
+          return { path: savedKeyPath, fileName: path.basename(savedKeyPath), autoMatchedKey: true, sharedId };
+        }
+        return null;
+      });
+      return { ok: true, ...res, autoMatchedRoms };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal menganalisis repositori.' };
+    }
+  });
+
+  ipcMain.handle('decomp:installPort', async (_event, opts = {}) => {
+    const settings = loadSettings();
+    const jobId = opts?.jobId || crypto.randomUUID();
+    const targetBaseDir =
+      opts?.targetBaseDir ||
+      settings.decompInstallFolder ||
+      settings.defaultDownloadFolder ||
+      path.join(app.getPath('documents'), 'UNRENDERED Ports');
+
+    activeDecompJobState = null;
+    emitDecompJobState({
+      jobId,
+      title: opts?.plan?.title || 'Port PC',
+      gameKey: opts?.gameKey || '',
+      repoUrl: opts?.plan?.repoUrl || '',
+      mode: opts?.skipPrepare ? 'ai-extract' : 'manual',
+      status: 'running',
+      phase: 'connecting',
+      percent: 0,
+      detail: opts?.localPackagePath ? 'Memproses paket lokal...' : 'Menghubungkan ke server rilis...',
+      error: '',
+      installDir: '',
+      installedGameId: '',
+      actionResults: {},
+    });
+
+    try {
+      const hardwareProfile = await getHardwareProfile().catch(() => null);
+      const userFiles = Array.isArray(opts?.userFiles) ? opts.userFiles : [];
+      const res = await installDecompPort({
+        jobId,
+        plan: opts?.plan,
+        targetBaseDir,
+        userFiles,
+        cover: opts?.cover || '',
+        hero: opts?.hero || '',
+        metadata: opts?.metadata || null,
+        hardwareProfile,
+        localPackagePath: opts?.localPackagePath || '',
+        selectedPrepareOptions: Array.isArray(opts?.selectedPrepareOptions) ? opts.selectedPrepareOptions : null,
+        selectedSettings:
+          opts?.selectedSettings && typeof opts.selectedSettings === 'object' ? opts.selectedSettings : {},
+        skipPrepare: Boolean(opts?.skipPrepare),
+        forceRedownload: Boolean(opts?.forceRedownload),
+        onProgress: (p) => emitDecompJobState({ ...p, jobId, status: 'running' }),
+      });
+
+      // Persist default global port install folder and shared console keys
+      const settingsPatch = {};
+      if ((opts?.saveAsDefaultDir || !settings.decompInstallFolder) && targetBaseDir) {
+        settingsPatch.decompInstallFolder = targetBaseDir;
+      }
+      const nextSharedKeys = { ...(settings.sharedKeys || {}) };
+      let keysChanged = false;
+      for (const uf of userFiles) {
+        if (!uf?.filePath || !fs.existsSync(uf.filePath)) continue;
+        const baseLower = path.basename(uf.filePath).toLowerCase();
+        const sid =
+          uf.shared ||
+          (baseLower === 'prod.keys'
+            ? 'switch.prod-keys'
+            : baseLower === 'title.keys'
+              ? 'switch.title-keys'
+              : baseLower.endsWith('.keys') && uf.inputId === 'keys'
+                ? 'switch.prod-keys'
+                : '');
+        if (sid && nextSharedKeys[sid] !== uf.filePath) {
+          nextSharedKeys[sid] = uf.filePath;
+          keysChanged = true;
+        }
+      }
+      if (keysChanged) settingsPatch.sharedKeys = nextSharedKeys;
+      if (Object.keys(settingsPatch).length > 0) {
+        saveSettings(settingsPatch);
+      }
+
+      let enrichedEntry = res.gameEntry;
+      const hasOfficialMeta = Boolean(
+        opts?.cover?.startsWith('gamecover://') ||
+          opts?.metadata?.screenshots?.length ||
+          opts?.metadata?.rating != null
+      );
+
+      if (hasOfficialMeta) {
+        enrichedEntry = migrateGameEntry({
+          ...enrichedEntry,
+          cover: opts.cover || enrichedEntry.cover || '',
+          hero: opts.hero || opts.cover || enrichedEntry.hero || '',
+          logo: opts.logo || '',
+          metadata: {
+            ...(enrichedEntry.metadata || {}),
+            ...(opts.metadata || {}),
+          },
+        });
+      } else {
+        try {
+          const meta = await fetchBestMetadataAndCovers(enrichedEntry, settings, { forceCover: true });
+          if (meta) {
+            enrichedEntry = migrateGameEntry({
+              ...enrichedEntry,
+              cover: meta.cover || enrichedEntry.cover || '',
+              hero: meta.hero || enrichedEntry.hero || '',
+              logo: meta.logo || '',
+              metadata: {
+                ...(enrichedEntry.metadata || {}),
+                ...(meta.metadata || {}),
+                description: meta.metadata?.description || enrichedEntry.metadata?.description || '',
+                genres: meta.metadata?.genres?.length
+                  ? meta.metadata.genres
+                  : enrichedEntry.metadata?.genres || [],
+                released: meta.metadata?.released || enrichedEntry.metadata?.released || '',
+              },
+            });
+          }
+        } catch {}
+      }
+
+      if (enrichedEntry.cover?.startsWith('gamecover://preview/')) {
+        enrichedEntry.cover = promotePreviewCoverToPermanent(enrichedEntry.cover) || enrichedEntry.cover;
+      } else if (enrichedEntry.cover && /^https?:\/\//i.test(enrichedEntry.cover)) {
+        const cachedCov = await cacheCoverFromUrl(enrichedEntry.cover, 'recomp').catch(() => '');
+        if (cachedCov) enrichedEntry.cover = cachedCov;
+      }
+      if (enrichedEntry.hero?.startsWith('gamecover://preview/')) {
+        enrichedEntry.hero = promotePreviewCoverToPermanent(enrichedEntry.hero) || enrichedEntry.hero;
+      } else if (enrichedEntry.hero && /^https?:\/\//i.test(enrichedEntry.hero)) {
+        const cachedHero = await cacheCoverFromUrl(enrichedEntry.hero, 'recomp-hero').catch(() => '');
+        if (cachedHero) enrichedEntry.hero = cachedHero;
+      }
+      if (enrichedEntry.logo?.startsWith('gamecover://preview/')) {
+        enrichedEntry.logo = promotePreviewCoverToPermanent(enrichedEntry.logo) || enrichedEntry.logo;
+      }
+
+      const currentGames = loadGames();
+      const existingIdx = currentGames.findIndex(
+        (g) => g.source === 'recomp' && g.externalId && g.externalId === enrichedEntry.externalId
+      );
+      let nextGames;
+      let installedGame;
+      if (existingIdx >= 0) {
+        installedGame = {
+          ...currentGames[existingIdx],
+          ...enrichedEntry,
+          id: currentGames[existingIdx].id,
+          playtimeMinutes: currentGames[existingIdx].playtimeMinutes,
+        };
+        nextGames = currentGames.map((g, i) => (i === existingIdx ? installedGame : g));
+      } else {
+        const deduped = deduplicateAndMerge(currentGames, [enrichedEntry]);
+        nextGames = deduped.merged;
+        installedGame =
+          nextGames.find((g) => g.externalId === enrichedEntry.externalId) || nextGames[nextGames.length - 1];
+      }
+      saveGames(nextGames);
+      broadcastToWindows('library-updated', { games: nextGames, addedCount: existingIdx >= 0 ? 0 : 1 });
+      emitDecompJobState({
+        jobId,
+        status: opts?.skipPrepare ? 'extracted' : 'done',
+        phase: 'done',
+        percent: 100,
+        detail: opts?.skipPrepare
+          ? 'Ekstraksi selesai, lanjutkan analisis AI.'
+          : `${enrichedEntry.name} siap dimainkan!`,
+        installDir: res.installDir || '',
+        installedGameId: installedGame?.id || '',
+        error: '',
+      });
+      return {
+        ...res,
+        games: nextGames,
+        installedGame,
+        missingRuntimes: res.missingRuntimes || [],
+        installStrategy: res.installStrategy || opts?.plan?.installStrategy || '',
+      };
+    } catch (err) {
+      const errMsg = err?.message || 'Instalasi port gagal.';
+      emitDecompJobState({
+        jobId,
+        status: /dibatalkan/i.test(errMsg) ? 'canceled' : 'error',
+        error: errMsg,
+        detail: errMsg,
+      });
+      return { ok: false, error: errMsg };
+    }
+  });
+
+  ipcMain.handle('decomp:cancelInstall', (_event, jobId) => cancelDecompInstall(jobId));
+
+  ipcMain.handle('decomp:pickLocalPackage', async () => {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Pilih Paket Port Lokal (.zip / .7z / .exe / .msi)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Paket Port Windows', extensions: ['zip', '7z', 'rar', 'exe', 'msi'] },
+        { name: 'Semua File', extensions: ['*'] },
+      ],
+    });
+    if (picked.canceled || picked.filePaths.length === 0) return { canceled: true };
+    return { canceled: false, filePath: picked.filePaths[0] };
+  });
+
+  ipcMain.handle('decomp:checkUpdates', async () => {
+    const settings = loadSettings();
+    const games = loadGames();
+    const updates = await checkPortUpdates(games, { token: settings.githubToken || '' });
+    return { ok: true, updates };
+  });
+
+  ipcMain.handle('decomp:listVersions', (_event, installDir) => {
+    if (!installDir) return [];
+    return listPortVersions(installDir);
+  });
+
+  ipcMain.handle('decomp:rollbackVersion', (_event, opts = {}) => {
+    const res = rollbackPortVersion(opts?.installDir, opts?.tag);
+    if (res.ok && res.executablePath) {
+      const games = loadGames().map((g) =>
+        g.installDir === opts?.installDir ? { ...g, path: res.executablePath } : g
+      );
+      saveGames(games);
+      broadcastToWindows('library-updated', { games, addedCount: 0 });
+    }
+    return res;
+  });
+
+  ipcMain.handle('decomp:getManifest', (_event, installDir) => {
+    if (!installDir) return null;
+    return readPortManifest(installDir);
+  });
+
+  ipcMain.handle('decomp:aiPlanSetup', async (_event, opts = {}) => {
+    try {
+      const installDir = String(opts?.installDir || '').trim();
+      if (!installDir || !fs.existsSync(installDir)) {
+        return { ok: false, error: 'Folder port belum ditemukan di disk.' };
+      }
+      const settings = loadSettings();
+      const toolsDir = path.join(app.getPath('userData'), 'tools');
+      const [hardwareProfile, runtimes] = await Promise.all([
+        getHardwareProfile().catch(() => null),
+        checkGameRuntimesLive(installDir, opts?.plan?.requiredRuntimes || []).catch(() => ({ missing: [] })),
+      ]);
+      const ctx = await inspectInstalledPortContextAsync(installDir, {
+        plan: opts?.plan || null,
+        romIndex: loadRomIndex(),
+        hardwareProfile,
+        runtimes,
+        userFiles: Array.isArray(opts?.userFiles) ? opts.userFiles : [],
+        sharedKeys: settings.sharedKeys && typeof settings.sharedKeys === 'object' ? settings.sharedKeys : {},
+        toolsDir,
+      });
+      const planRes = await generateAiPortSetupPlan(ctx, settings);
+      return {
+        ...planRes,
+        diskConfigPaths: ctx.diskConfigPaths,
+        matchedRoms: ctx.matchedRoms,
+        missingRuntimes: ctx.missingRuntimes,
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal menyusun rencana AI Setup.' };
+    }
+  });
+
+  ipcMain.handle('decomp:aiDiagnoseError', async (_event, opts = {}) => {
+    try {
+      const installDir = String(opts?.installDir || '').trim();
+      if (!installDir || !fs.existsSync(installDir)) {
+        return { ok: false, error: 'Folder port tidak ditemukan.' };
+      }
+      const settings = loadSettings();
+      const toolsDir = path.join(app.getPath('userData'), 'tools');
+      return await diagnosePortSetupFailure(
+        installDir,
+        {
+          errorMessage: opts?.errorMessage || '',
+          tailLogs: Array.isArray(opts?.tailLogs) ? opts.tailLogs : [],
+          plan: opts?.plan || null,
+          userFiles: Array.isArray(opts?.userFiles) ? opts.userFiles : [],
+          sharedKeys: settings.sharedKeys && typeof settings.sharedKeys === 'object' ? settings.sharedKeys : {},
+          toolsDir,
+        },
+        settings
+      );
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal mendiagnosa error dengan AI.' };
+    }
+  });
+
+  ipcMain.handle('decomp:aiExecuteAction', async (_event, opts = {}) => {
+    const jobId = opts?.jobId || '';
+    const controller = jobId ? new AbortController() : null;
+    if (controller) registerActiveJob(jobId, controller);
+    try {
+      const installDir = String(opts?.installDir || '').trim();
+      if (!installDir || !fs.existsSync(installDir)) {
+        return { ok: false, error: 'Folder port tidak ditemukan.' };
+      }
+      const settings = loadSettings();
+      const toolsDir = path.join(app.getPath('userData'), 'tools');
+      const hardwareProfile = await getHardwareProfile().catch(() => null);
+      return await executeAiSetupAction(installDir, opts?.action, {
+        userFiles: Array.isArray(opts?.userFiles) ? opts.userFiles : [],
+        sharedKeys: settings.sharedKeys && typeof settings.sharedKeys === 'object' ? settings.sharedKeys : {},
+        toolsDir,
+        hardwareProfile,
+        signal: controller?.signal,
+        onProgress: (p) => emitDecompJobState({ ...p, ...(jobId ? { jobId, status: 'running' } : {}) }),
+      });
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Eksekusi aksi AI gagal.' };
+    } finally {
+      if (jobId) unregisterActiveJob(jobId);
+    }
+  });
+
+  ipcMain.handle('decomp:aiExecuteBatch', async (_event, opts = {}) => {
+    const installDir = String(opts?.installDir || '').trim();
+    if (!installDir || !fs.existsSync(installDir)) {
+      return { ok: false, error: 'Folder port tidak ditemukan.' };
+    }
+    const jobId = opts?.jobId || `ai-${crypto.randomUUID()}`;
+    const controller = new AbortController();
+    registerActiveJob(jobId, controller);
+
+    const settings = loadSettings();
+    const toolsDir = path.join(app.getPath('userData'), 'tools');
+    const userFiles = Array.isArray(opts?.userFiles) ? opts.userFiles : [];
+
+    // Persist newly picked Switch keys so later runs reuse them automatically
+    const nextSharedKeys = { ...(settings.sharedKeys || {}) };
+    let keysChanged = false;
+    for (const uf of userFiles) {
+      if (!uf?.filePath || !fs.existsSync(uf.filePath)) continue;
+      const baseLower = path.basename(uf.filePath).toLowerCase();
+      const sid =
+        uf.shared ||
+        (baseLower === 'prod.keys'
+          ? 'switch.prod-keys'
+          : baseLower === 'title.keys'
+            ? 'switch.title-keys'
+            : baseLower.endsWith('.keys') && uf.inputId === 'keys'
+              ? 'switch.prod-keys'
+              : '');
+      if (sid && nextSharedKeys[sid] !== uf.filePath) {
+        nextSharedKeys[sid] = uf.filePath;
+        keysChanged = true;
+      }
+    }
+    if (keysChanged) saveSettings({ sharedKeys: nextSharedKeys });
+
+    activeDecompJobState = null;
+    emitDecompJobState({
+      jobId,
+      title: opts?.title || 'Port PC',
+      gameKey: opts?.gameKey || '',
+      repoUrl: opts?.repoUrl || '',
+      installDir,
+      installedGameId: opts?.installedGameId || '',
+      mode: 'ai',
+      status: 'running',
+      phase: 'preparing',
+      percent: 1,
+      detail: 'Memulai setup & optimasi AI...',
+      error: '',
+      actionResults: {},
+    });
+
+    try {
+      const hardwareProfile = await getHardwareProfile().catch(() => null);
+      const batchRes = await executeAiSetupBatch(installDir, Array.isArray(opts?.actions) ? opts.actions : [], {
+        userFiles,
+        sharedKeys: nextSharedKeys,
+        toolsDir,
+        hardwareProfile,
+        signal: controller.signal,
+        onProgress: (p) => emitDecompJobState({ ...p, jobId, status: 'running' }),
+        onActionUpdate: (actId, st) =>
+          emitDecompJobState({
+            jobId,
+            actionResults: { ...(activeDecompJobState?.actionResults || {}), [actId]: st },
+          }),
+      });
+
+      if (batchRes.updatedLaunchArgs || batchRes.updatedLaunchEnv) {
+        const currentGames = loadGames();
+        let changed = false;
+        const nextGames = currentGames.map((g) => {
+          const matchesDir = g.installDir && path.resolve(g.installDir) === path.resolve(installDir);
+          const matchesId = opts?.installedGameId && g.id === opts.installedGameId;
+          if (!matchesDir && !matchesId) return g;
+          changed = true;
+          return {
+            ...g,
+            ...(batchRes.updatedLaunchArgs ? { launchArgs: batchRes.updatedLaunchArgs } : {}),
+            ...(batchRes.updatedLaunchEnv ? { launchEnv: batchRes.updatedLaunchEnv } : {}),
+          };
+        });
+        if (changed) {
+          saveGames(nextGames);
+          broadcastToWindows('library-updated', { games: nextGames, addedCount: 0 });
+        }
+      }
+
+      emitDecompJobState({
+        jobId,
+        status: 'done',
+        phase: 'done',
+        percent: 100,
+        detail: `${opts?.title || 'Port'} selesai di-setup & dioptimasi oleh AI!`,
+        error: '',
+      });
+      return {
+        ok: true,
+        jobId,
+        results: batchRes.results,
+        updatedLaunchArgs: batchRes.updatedLaunchArgs || '',
+        updatedLaunchEnv: batchRes.updatedLaunchEnv || null,
+      };
+    } catch (err) {
+      const errMsg = err?.message || 'Eksekusi aksi AI gagal.';
+      emitDecompJobState({
+        jobId,
+        status: /dibatalkan/i.test(errMsg) ? 'canceled' : 'error',
+        error: errMsg,
+        detail: errMsg,
+      });
+      return { ok: false, jobId, error: errMsg, actionResults: activeDecompJobState?.actionResults || {} };
+    } finally {
+      unregisterActiveJob(jobId);
+    }
+  });
+
+  ipcMain.handle('decomp:getActiveJob', () => activeDecompJobState);
+
+  ipcMain.handle('decomp:clearActiveJob', () => {
+    if (activeDecompJobState && activeDecompJobState.status !== 'running') {
+      activeDecompJobState = null;
+    }
+    return { ok: true };
+  });
+
+  // ROM Verifier & Indexer
+  ipcMain.handle('rom:getStatus', () => loadRomIndex());
+
+  ipcMain.handle('rom:setFolders', (_event, folders = []) => {
+    const saved = saveSettings({ romLibraryFolders: Array.isArray(folders) ? folders : [] });
+    return { ok: true, folders: saved.romLibraryFolders };
+  });
+
+  ipcMain.handle('rom:scan', async () => {
+    if (activeRomScanController) activeRomScanController.abort();
+    activeRomScanController = new AbortController();
+    const settings = loadSettings();
+    try {
+      const res = await scanRomFolders(settings.romLibraryFolders || [], {
+        onProgress: (p) => broadcastToWindows('rom-scan-progress', p),
+        signal: activeRomScanController.signal,
+      });
+      return { ok: true, ...res };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Pemindaian ROM dibatalkan.' };
+    } finally {
+      activeRomScanController = null;
+    }
+  });
+
+  ipcMain.handle('rom:cancelScan', () => {
+    if (activeRomScanController) {
+      activeRomScanController.abort();
+      activeRomScanController = null;
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle('rom:verifyFile', (_event, opts = {}) =>
+    verifyRomAgainstRequirement(opts?.filePath, opts?.requirement || {})
+  );
+
+  ipcMain.handle('rom:pickFile', async (_event, opts = {}) => {
+    const isFolder = opts?.inputType === 'folder';
+    const exts = Array.isArray(opts?.acceptedFormats)
+      ? opts.acceptedFormats.map((e) => String(e).replace(/^\./, '')).filter(Boolean)
+      : [];
+    const filters =
+      !isFolder && exts.length > 0
+        ? [{ name: 'Game ROM / Disc', extensions: exts }, { name: 'Semua File', extensions: ['*'] }]
+        : [{ name: 'Semua File', extensions: ['*'] }];
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: opts?.title || (isFolder ? 'Pilih Folder Game / Aset' : 'Pilih File Game / ROM'),
+      properties: [isFolder ? 'openDirectory' : 'openFile'],
+      ...(isFolder ? {} : { filters }),
+    });
+    if (picked.canceled || picked.filePaths.length === 0) return { canceled: true };
+    const filePath = picked.filePaths[0];
+    const verification = await verifyRomAgainstRequirement(filePath, opts?.requirement || {});
+    return { canceled: false, filePath, verification };
+  });
+
+  // Mod & Texture Pack Manager
+  ipcMain.handle('mods:list', (_event, opts = {}) => {
+    if (!opts?.installDir) return [];
+    const manifest = readPortManifest(opts.installDir);
+    return listInstalledMods(opts.installDir, opts?.modFolder || manifest?.modFolder || 'mods');
+  });
+
+  ipcMain.handle('mods:toggle', (_event, opts = {}) => {
+    const manifest = readPortManifest(opts?.installDir || '');
+    const mods = toggleMod(
+      opts?.installDir,
+      opts?.modName,
+      Boolean(opts?.enabled),
+      opts?.modFolder || manifest?.modFolder || 'mods'
+    );
+    return { ok: true, mods };
+  });
+
+  ipcMain.handle('mods:reorder', (_event, opts = {}) => {
+    const manifest = readPortManifest(opts?.installDir || '');
+    const mods = reorderMods(
+      opts?.installDir,
+      opts?.orderedBaseNames || [],
+      opts?.modFolder || manifest?.modFolder || 'mods'
+    );
+    return { ok: true, mods };
+  });
+
+  ipcMain.handle('mods:checkConflicts', async (_event, opts = {}) => {
+    const manifest = readPortManifest(opts?.installDir || '');
+    const conflicts = await detectModConflicts(
+      opts?.installDir,
+      opts?.modFolder || manifest?.modFolder || 'mods'
+    );
+    return { ok: true, conflicts };
+  });
+
+  ipcMain.handle('mods:browseRemote', async (_event, opts = {}) => {
+    try {
+      const repoKey = String(opts?.repoKey || '').replace(/^github:/, '').toLowerCase();
+      if (opts?.provider === 'thunderstore') {
+        const community = opts?.community || KNOWN_THUNDERSTORE_COMMUNITIES[repoKey] || '';
+        if (!community) return { ok: true, mods: [], community: '' };
+        const res = await browseThunderstoreMods({ community, query: opts?.query || '' });
+        return { ok: true, ...res };
+      }
+      const gameId = opts?.gameId || KNOWN_GAMEBANANA_GAMES[repoKey] || 0;
+      const res = await browseGameBananaMods({
+        gameId,
+        query: opts?.query || opts?.title || '',
+        page: opts?.page || 1,
+        sort: opts?.sort || 'popular',
+      });
+      return { ok: true, ...res };
+    } catch (err) {
+      return { ok: false, mods: [], error: err?.message || 'Gagal memuat daftar mod.' };
+    }
+  });
+
+  ipcMain.handle('mods:installRemote', async (_event, opts = {}) => {
+    try {
+      const manifest = readPortManifest(opts?.installDir || '');
+      const res = await installRemoteMod({
+        installDir: opts?.installDir,
+        modFolder: opts?.modFolder || manifest?.modFolder || 'mods',
+        downloadUrl: opts?.downloadUrl,
+        fileName: opts?.fileName,
+        expectedMd5: opts?.expectedMd5 || '',
+        onProgress: (p) => broadcastToWindows('mods-install-progress', p),
+      });
+      return res;
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal mengunduh mod.' };
+    }
+  });
+
+  ipcMain.handle('mods:addLocal', async (_event, opts = {}) => {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Tambah File Mod / Texture Pack',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Mod / Texture Files', extensions: ['zip', '7z', 'rar', 'otr', 'o2r', 'rtz', 'pak', 'mod', 'hts', 'htc'] },
+        { name: 'Semua File', extensions: ['*'] },
+      ],
+    });
+    if (picked.canceled || picked.filePaths.length === 0) return { canceled: true };
+    const manifest = readPortManifest(opts?.installDir || '');
+    const mods = addLocalModFile(
+      opts?.installDir,
+      picked.filePaths[0],
+      opts?.modFolder || manifest?.modFolder || 'mods'
+    );
+    return { canceled: false, ok: true, mods };
+  });
+
+  // Windows Runtimes & Port Save Backups
+  ipcMain.handle('runtimes:checkGame', (_event, installDir) => checkGameRuntimesLive(installDir));
+  ipcMain.handle('runtimes:install', (_event, runtimeIds) => installWindowsRuntimes(runtimeIds));
+
+  ipcMain.handle('saves:listBackups', (_event, installDir) => listSaveBackups(installDir));
+  ipcMain.handle('saves:createBackup', async (_event, opts = {}) => {
+    try {
+      const manifest = readPortManifest(opts?.installDir || '');
+      const hints = Array.isArray(opts?.savePaths) && opts.savePaths.length
+        ? opts.savePaths
+        : manifest?.saveHints || [];
+      const expanded = hints.map((h) => expandSaveHint(h, { installDir: opts?.installDir })).filter(Boolean);
+      const targets = expanded.length > 0 ? expanded : [path.join(opts?.installDir, 'saves')];
+      return await createSaveBackup(opts?.installDir, targets, { reason: opts?.reason || 'manual' });
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal membuat backup save.' };
+    }
+  });
+  ipcMain.handle('saves:restoreBackup', async (_event, opts = {}) => {
+    try {
+      return await restoreSaveBackup(opts?.installDir, opts?.fileName, { targetDir: opts?.targetDir });
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Gagal memulihkan save.' };
+    }
+  });
 }

@@ -25,7 +25,7 @@ flowchart TD
 
 ## 2. Pengujian Otomatis (`npm test`)
 
-Perintah: `npm test` (menjalankan `node --test test/*.test.mjs`), total **37 test cases**.
+Perintah: `npm test` (menjalankan `node --test test/*.test.mjs`), total **121 test cases** (`core.test.mjs`, `decomp.test.mjs`, `mobile-bridge.test.mjs`, dan `static-integrity.test.mjs`).
 
 ### 2.1 Unit Tests (`test/core.test.mjs` — 34 Tests)
 Menguji seluruh logika bisnis murni di `electron/utils.js` dan `electron/personaData.js` tanpa efek samping jaringan/disk:
@@ -46,7 +46,14 @@ Menguji seluruh logika bisnis murni di `electron/utils.js` dan `electron/persona
 | **Main Process `no-undef`** | Mem-parsing AST seluruh `electron/*.js` dan memastikan **0 variabel tak terdefinisi** terhadap global Node.js. |
 | **Sinkronisasi Kontrak IPC 3-Lapis** | Memastikan setiap `ipcRenderer.invoke(ch)` di `preload.js` memiliki pasangan `ipcMain.handle(ch)` di `main.js`, setiap `subscribe(ev)` dipanggil `.send(ev)` di `electron/*.js`, dan seluruh pemanggilan `window.api.<fn>` di `src/` benar-benar diekspos di `preload.js`. |
 
-### 2.3 Pemeriksaan Sintaks & Build Frontend
+### 2.3 Decomp & Recomp Hub, ROM Verifier, Mod Manager & Runtimes (`test/decomp.test.mjs` — 33 Tests)
+Menguji seluruh subsistem Decomp/Recomp secara deterministik menggunakan direktori temporer, arsip `7za` riil, buffer header ROM biner, dan mock `fetch`:
+- **`forgeClient` & `decompCatalog`:** Parsing GitHub/GitLab/Codeberg, penolakan IP privat/HTTP, scoring aset Windows, parsing HTML PortsDR & JS literal PSXRecomp tanpa `eval`, deduplikasi, dan *hybrid cache fallback*.
+- **`decompPlanner`, `decompSetup` & Importer:** Rencana heuristik + sanitasi traversal AI, verifikasi SHA-256, ekstraksi aman, salin ROM + `.cue`/`.bin` companions, manifest `unrendered-port.json`, *rollback* 2 versi, serta `importDecompBuddyGames`.
+- **`romVerifier` & `romIndex`:** Identifikasi header N64 (`.z64`/`.v64`), GBA checksum, GameCube ISO, streaming hash SHA1/CRC32, pemindaian inkremental, dan pencocokan katalog.
+- **`modManager`, `winRuntimes` & `portSaves`:** Toggle/reorder mod, deteksi konflik arsip, guard dependensi siklik Thunderstore, filter konten dewasa GameBanana, deteksi VC++/DirectX/.NET 8 dengan pengecualian DLL lokal, dan backup/restore save `.zip`.
+
+### 2.4 Pemeriksaan Sintaks & Build Frontend
 - `node --check electron/<file>.js` untuk verifikasi sintaks CommonJS seluruh 20 file `.js` backend.
 - `npm run build` (`vite build`) memastikan transformasi bundler Vite atas seluruh modul React/Tailwind berjalan bebas error.
 
@@ -75,6 +82,6 @@ Menguji seluruh logika bisnis murni di `electron/utils.js` dan `electron/persona
 - **P1 (Critical):** Gagal deteksi GPU/executable utama, trailer YouTube Error 153, tool AI gagal parsial, atau Home Wake gagal pada build terpaket. **Syarat rilis: 0 P1 terbuka.**
 - **P2 (Major) & P3 (Minor):** Glitches visual minor, tata letak responsif, atau pesan teks belum terlokalisasi.
 - **Exit Criteria Sebelum Rilis (`npm run dist`):**
-  1. `npm test` lulus **100% (37/37 pass)** tanpa skip.
+  1. `npm test` lulus **100% (121/121 pass)** tanpa skip.
   2. `npm run build` (`vite build`) selesai tanpa error.
   3. Uji *smoke test* terhadap `release/win-unpacked/GameContainer.exe` memastikan `HasExited=False`, `MainWindowHandle != 0`, `stderr` kosong, dan fungsi `gamepad-home-watcher.ps1` berjalan dari `app.asar.unpacked`.

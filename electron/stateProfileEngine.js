@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
 const { validateMemoryProfile } = require('./memoryReader');
 
 const ALLOWED_STRATEGIES = new Set(['save_file', 'ram_only', 'unsupported']);
@@ -17,7 +19,20 @@ const ALLOWED_FORMATS = new Set([
   'binary_utf16',
   'lz4_strings',
   'binary_offsets',
+  'custom_decoder',
 ]);
+const ALLOWED_COMPRESSIONS = new Set(['none', 'zlib', 'gzip', 'lz4']);
+const ALLOWED_AES_ALGORITHMS = new Set([
+  'aes-128-ecb',
+  'aes-128-cbc',
+  'aes-256-ecb',
+  'aes-256-cbc',
+  'aes-128-ctr',
+  'aes-256-ctr',
+]);
+const FORBIDDEN_DECODER_TOKEN_RE =
+  /\b(?:require|import|process|global|globalThis|Function|eval|child_process|fs|http|https|net|dgram|tls|worker_threads|vm|os|fetch|XMLHttpRequest|WebSocket|constructor|__proto__|prototype|Reflect|Proxy)\b/;
+const FORBIDDEN_DECODER_ACCESS_RE = /import\s*\(|['"](?:constructor|__proto__|prototype)['"]/;
 const ALLOWED_PICK_MODES = new Set(['newest', 'largest', 'exact']);
 const ALLOWED_OFFSET_TYPES = new Set([
   'i8',
@@ -507,6 +522,225 @@ function extractLz4ReadableText(buf) {
   return chunks.join('\n');
 }
 
+function validateDecoderCode(code) {
+  if (typeof code !== 'string' || !code.trim()) {
+    return { ok: false, error: 'decoderCode wajib diisi untuk format custom_decoder.' };
+  }
+  if (code.length > 12000) {
+    return { ok: false, error: 'decoderCode terlalu panjang (maksimal 12.000 karakter).' };
+  }
+  if (FORBIDDEN_DECODER_TOKEN_RE.test(code) || FORBIDDEN_DECODER_ACCESS_RE.test(code)) {
+    return { ok: false, error: 'decoderCode mengandung token atau akses terlarang.' };
+  }
+  try {
+    new vm.Script(`(function(data, helpers, fileName, files) { "use strict";\n${code}\n})`);
+  } catch (err) {
+    return { ok: false, error: `Sintaks decoderCode tidak valid: ${err?.message || 'syntax error'}` };
+  }
+  return { ok: true, code };
+}
+
+function toSafeDecoderUint8Array(input) {
+  if (input instanceof Uint8Array) return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  if (globalThis.ArrayBuffer.isView(input)) return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  if (input instanceof globalThis.ArrayBuffer) return Buffer.from(input);
+  if (typeof input === 'string') return Buffer.from(input, 'utf8');
+  return Buffer.alloc(0);
+}
+
+function runSandboxedDecoder(decoderCode, workBuf, targetFile, siblingFilesMap = null) {
+  const codeCheck = validateDecoderCode(decoderCode);
+  if (!codeCheck.ok) {
+    return { ok: false, error: codeCheck.error };
+  }
+
+  const helpers = Object.create(null);
+  helpers.inflateZlib = (u8) => {
+    const b = toSafeDecoderUint8Array(u8);
+    const zOff = findZlibHeaderOffset(b, 64);
+    const out = zlib.inflateSync(zOff >= 0 ? b.subarray(zOff) : b);
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  };
+  helpers.gunzip = (u8) => {
+    const b = toSafeDecoderUint8Array(u8);
+    const gOff = findGzipHeaderOffset(b, 32);
+    const out = zlib.gunzipSync(gOff >= 0 ? b.subarray(gOff) : b);
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  };
+  helpers.decompressLz4 = (u8, maxOut = 524288) => {
+    const b = toSafeDecoderUint8Array(u8);
+    const cap = Math.max(1024, Math.min(4 * 1024 * 1024, Number(maxOut) || 524288));
+    const out = decompressLz4Block(b, cap);
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  };
+  helpers.applyXor = (u8, key) => {
+    const b = toSafeDecoderUint8Array(u8);
+    const out = applyXorKey(b, typeof key === 'string' ? key : '');
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  };
+  helpers.scanGvas = (u8, maxProps = 250) => {
+    const b = toSafeDecoderUint8Array(u8);
+    return scanGvasProperties(b, Math.max(1, Math.min(600, Number(maxProps) || 250)));
+  };
+  helpers.readUtf16 = (u8, isBE = false, maxBytes = 65536) => {
+    const b = toSafeDecoderUint8Array(u8);
+    return extractUtf16Strings(b, Boolean(isBE), Math.max(256, Math.min(524288, Number(maxBytes) || 65536)));
+  };
+  helpers.aesDecrypt = (u8, keyInput, ivInput = '', algorithm = 'aes-128-ecb', autoPadding = true) => {
+    const alg = String(algorithm || 'aes-128-ecb').toLowerCase().trim();
+    if (!ALLOWED_AES_ALGORITHMS.has(alg)) {
+      throw new Error(`Algoritma AES tidak didukung: ${alg}`);
+    }
+    const b = toSafeDecoderUint8Array(u8);
+    const expectedKeyLen = alg.includes('256') ? 32 : 16;
+    const parseKeyOrIv = (val, expectedLen) => {
+      if (val instanceof Uint8Array || globalThis.ArrayBuffer.isView(val)) {
+        return Buffer.from(val.buffer, val.byteOffset, val.byteLength);
+      }
+      const s = String(val || '');
+      const cleanHex = s.replace(/\s+/g, '');
+      if (cleanHex.length === expectedLen * 2 && /^[0-9a-f]+$/i.test(cleanHex)) {
+        return Buffer.from(cleanHex, 'hex');
+      }
+      return Buffer.from(s, 'utf8');
+    };
+    const keyBuf = parseKeyOrIv(keyInput, expectedKeyLen);
+    const ivBuf = alg.endsWith('-ecb') ? null : parseKeyOrIv(ivInput, 16);
+    const decipher = crypto.createDecipheriv(alg, keyBuf, ivBuf);
+    decipher.setAutoPadding(Boolean(autoPadding));
+    const out = Buffer.concat([decipher.update(b), decipher.final()]);
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  };
+  helpers.toUtf8 = (u8, start = 0, end) => {
+    const b = toSafeDecoderUint8Array(u8);
+    return b.subarray(Math.max(0, Number(start) || 0), end === undefined ? b.length : Number(end)).toString('utf8');
+  };
+  helpers.toLatin1 = (u8, start = 0, end) => {
+    const b = toSafeDecoderUint8Array(u8);
+    return b.subarray(Math.max(0, Number(start) || 0), end === undefined ? b.length : Number(end)).toString('latin1');
+  };
+  helpers.toHex = (u8, start = 0, end) => {
+    const b = toSafeDecoderUint8Array(u8);
+    return b.subarray(Math.max(0, Number(start) || 0), end === undefined ? b.length : Number(end)).toString('hex');
+  };
+  helpers.findBytes = (u8, pattern, fromOffset = 0) => {
+    const b = toSafeDecoderUint8Array(u8);
+    const start = Math.max(0, Number(fromOffset) || 0);
+    let needle;
+    if (pattern instanceof Uint8Array || globalThis.ArrayBuffer.isView(pattern)) {
+      needle = toSafeDecoderUint8Array(pattern);
+    } else {
+      const str = String(pattern || '');
+      if (str.startsWith('hex:')) {
+        const cleanHex = str.slice(4).replace(/\s+/g, '');
+        if (!cleanHex || cleanHex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(cleanHex)) return -1;
+        needle = Buffer.from(cleanHex, 'hex');
+      } else {
+        needle = Buffer.from(str, 'utf8');
+      }
+    }
+    if (!needle || needle.length === 0) return -1;
+    return b.indexOf(needle, start);
+  };
+  Object.freeze(helpers);
+
+  const ctxObj = Object.create(null);
+  ctxObj.data = new Uint8Array(workBuf);
+  ctxObj.fileName = String(targetFile?.name || '');
+  ctxObj.files = siblingFilesMap && typeof siblingFilesMap === 'object' ? siblingFilesMap : Object.create(null);
+  ctxObj.helpers = helpers;
+  ctxObj.DataView = globalThis.DataView;
+  ctxObj.Uint8Array = Uint8Array;
+  ctxObj.Int8Array = globalThis.Int8Array;
+  ctxObj.Uint16Array = globalThis.Uint16Array;
+  ctxObj.Int16Array = globalThis.Int16Array;
+  ctxObj.Uint32Array = globalThis.Uint32Array;
+  ctxObj.Int32Array = globalThis.Int32Array;
+  ctxObj.Float32Array = globalThis.Float32Array;
+  ctxObj.Float64Array = globalThis.Float64Array;
+  ctxObj.Math = Math;
+  ctxObj.JSON = JSON;
+  ctxObj.TextDecoder = TextDecoder;
+  ctxObj.Number = Number;
+  ctxObj.String = String;
+  ctxObj.Boolean = Boolean;
+  ctxObj.Array = Array;
+  ctxObj.Object = Object;
+  ctxObj.Map = Map;
+  ctxObj.Set = Set;
+  ctxObj.RegExp = RegExp;
+  ctxObj.Date = Date;
+
+  let rawResult;
+  try {
+    const ctx = vm.createContext(ctxObj, {
+      codeGeneration: { strings: false, wasm: false },
+    });
+    const script = new vm.Script(
+      `(function(data, helpers, fileName, files) { "use strict";\n${decoderCode}\n})(data, helpers, fileName, files)`
+    );
+    rawResult = script.runInContext(ctx, { timeout: 300, displayErrors: false });
+  } catch (err) {
+    return { ok: false, error: `custom_decoder gagal dijalankan: ${err?.message || 'runtime error'}` };
+  }
+
+  if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult)) {
+    return { ok: false, error: 'custom_decoder harus mengembalikan objek { fields, summaryLine }.' };
+  }
+  if (rawResult.ok === false) {
+    return {
+      ok: false,
+      error:
+        typeof rawResult.error === 'string' && rawResult.error.trim()
+          ? rawResult.error.trim().slice(0, 200)
+          : 'custom_decoder menandai format save tidak cocok.',
+    };
+  }
+
+  const fields = {};
+  const displayFields = [];
+  const pushEntry = (rawKey, rawLabel, rawVal) => {
+    if (displayFields.length >= 12) return;
+    const key = String(rawKey || '').trim().slice(0, 48);
+    if (!key) return;
+    const formatted = formatExtractedValue(rawVal, { scale: 1, unit: '' });
+    if (formatted === null) return;
+    const label = String(rawLabel || key).trim().slice(0, 64) || key;
+    fields[key] = formatted;
+    displayFields.push({ name: key, label, value: formatted });
+  };
+
+  if (Array.isArray(rawResult.fields)) {
+    for (const item of rawResult.fields) {
+      if (!item || typeof item !== 'object') continue;
+      pushEntry(item.name || item.key || item.label, item.label || item.name, item.value);
+    }
+  } else if (rawResult.fields && typeof rawResult.fields === 'object') {
+    for (const [k, v] of Object.entries(rawResult.fields)) {
+      pushEntry(k, k, v);
+    }
+  } else {
+    for (const [k, v] of Object.entries(rawResult)) {
+      if (k === 'summaryLine' || k === 'ok' || k === 'error') continue;
+      pushEntry(k, k, v);
+    }
+  }
+
+  if (displayFields.length === 0) {
+    return { ok: false, error: 'custom_decoder tidak menghasilkan field valid apa pun.' };
+  }
+
+  const summaryLine =
+    typeof rawResult.summaryLine === 'string' && rawResult.summaryLine.trim()
+      ? rawResult.summaryLine.trim().slice(0, 200)
+      : displayFields
+          .slice(0, 4)
+          .map((df) => `${df.label}: ${df.value}`)
+          .join(' • ');
+
+  return { ok: true, fields, displayFields, summaryLine };
+}
+
 function validateStateProfile(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'Profil state harus berupa objek JSON.' };
@@ -557,6 +791,17 @@ function validateStateProfile(raw) {
       headerOffset = parsedOff;
     }
     const xorKey = typeof raw.saveSource.xorKey === 'string' ? raw.saveSource.xorKey.slice(0, 128) : '';
+    const compressionRaw = String(raw.saveSource.compression || 'none').trim().toLowerCase();
+    const compression = ALLOWED_COMPRESSIONS.has(compressionRaw) ? compressionRaw : 'none';
+
+    let decoderCode = '';
+    if (format === 'custom_decoder') {
+      const codeCheck = validateDecoderCode(raw.saveSource.decoderCode);
+      if (!codeCheck.ok) {
+        return { ok: false, error: codeCheck.error };
+      }
+      decoderCode = codeCheck.code;
+    }
 
     saveSource = {
       dir: path.normalize(dirRaw),
@@ -566,11 +811,13 @@ function validateStateProfile(raw) {
       format,
       headerOffset,
       xorKey,
+      compression,
+      decoderCode,
     };
   }
 
   const rawFields = Array.isArray(raw.fields) ? raw.fields : [];
-  if (strategy === 'save_file' && rawFields.length === 0) {
+  if (strategy === 'save_file' && format !== 'custom_decoder' && rawFields.length === 0) {
     return { ok: false, error: 'Profil save_file harus memiliki minimal 1 field untuk dibaca.' };
   }
   if (rawFields.length > 16) {
@@ -585,6 +832,16 @@ function validateStateProfile(raw) {
     const label = String(f.label || name).trim();
     const fieldPath = String(f.path || f.key || '').trim();
     const offsetStr = f.offset !== undefined && f.offset !== null ? String(f.offset).trim() : '';
+    const anchorText = typeof f.anchorText === 'string' ? f.anchorText.slice(0, 64) : '';
+    const rawAnchorHex = typeof f.anchorHex === 'string' ? f.anchorHex.replace(/\s+/g, '') : '';
+    let anchorHex = '';
+
+    if (rawAnchorHex) {
+      if (rawAnchorHex.length > 64 || rawAnchorHex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(rawAnchorHex)) {
+        return { ok: false, error: `Field "${name}" memiliki anchorHex tidak valid.` };
+      }
+      anchorHex = rawAnchorHex.toLowerCase();
+    }
 
     if (format === 'binary_offsets') {
       if (!offsetStr || !OFFSET_TOKEN_RE.test(offsetStr)) {
@@ -594,7 +851,7 @@ function validateStateProfile(raw) {
       if (!ALLOWED_OFFSET_TYPES.has(valueType)) {
         return { ok: false, error: `Field "${name}" memiliki valueType tidak valid: ${valueType}` };
       }
-    } else if (strategy === 'save_file') {
+    } else if (strategy === 'save_file' && format !== 'custom_decoder') {
       if (!fieldPath) {
         return { ok: false, error: `Field "${name}" wajib memiliki path/key.` };
       }
@@ -612,6 +869,8 @@ function validateStateProfile(raw) {
       path: fieldPath,
       type: String(f.type || 'auto').trim().toLowerCase(),
       offset: offsetStr,
+      anchorText,
+      anchorHex,
       valueType: String(f.valueType || 'i32').trim().toLowerCase(),
       endian: String(f.endian || 'LE').toUpperCase() === 'BE' ? 'BE' : 'LE',
       length: Math.max(4, Math.min(128, Number(f.length) || 64)),
@@ -629,6 +888,8 @@ function validateStateProfile(raw) {
     ramProfile = ramCheck.profile;
   }
 
+  const sourceMode = raw.sourceMode === 'deep_rea' ? 'deep_rea' : 'ai';
+
   return {
     ok: true,
     profile: {
@@ -637,6 +898,7 @@ function validateStateProfile(raw) {
       gameName: String(raw.gameName || '').trim(),
       engine: String(raw.engine || '').trim(),
       strategy,
+      sourceMode,
       summary: String(raw.summary || '').trim().slice(0, 320),
       analyzedAt: String(raw.analyzedAt || new Date().toISOString()),
       saveSource,
@@ -808,8 +1070,10 @@ function parseIniSections(text = '') {
 
 function parseNumericToken(tok = '0') {
   const s = String(tok || '0').trim();
-  const val = s.toLowerCase().startsWith('0x') ? parseInt(s.slice(2), 16) : parseInt(s, 10);
-  return Number.isFinite(val) ? val : -1;
+  const sign = s.startsWith('-') ? -1 : 1;
+  const unsigned = s.replace(/^[+-]/, '');
+  const val = unsigned.toLowerCase().startsWith('0x') ? parseInt(unsigned.slice(2), 16) : parseInt(unsigned, 10);
+  return Number.isFinite(val) ? sign * val : -1;
 }
 
 function formatExtractedValue(rawVal, spec) {
@@ -878,17 +1142,18 @@ function executeStateProfile(profile) {
     workBuf = applyXorKey(workBuf, valid.saveSource.xorKey);
   }
 
-  if (fmt === 'zlib_json' || fmt === 'zlib_gvas') {
+  const compression = valid.saveSource.compression || 'none';
+  if (fmt === 'zlib_json' || fmt === 'zlib_gvas' || compression === 'zlib') {
     const zOff = findZlibHeaderOffset(workBuf, 64);
-    if (zOff < 0) {
+    if (zOff < 0 && compression !== 'zlib') {
       return { ok: false, error: 'Header kompresi zlib tidak ditemukan di file save.' };
     }
     try {
-      workBuf = zlib.inflateSync(workBuf.subarray(zOff));
+      workBuf = zlib.inflateSync(zOff >= 0 ? workBuf.subarray(zOff) : workBuf);
     } catch (err) {
       return { ok: false, error: `Gagal dekompresi zlib: ${err?.message || 'corrupt'}` };
     }
-  } else if (fmt === 'gzip_json') {
+  } else if (fmt === 'gzip_json' || compression === 'gzip') {
     const gOff = findGzipHeaderOffset(workBuf, 32);
     if (gOff < 0) {
       return { ok: false, error: 'Header kompresi gzip tidak ditemukan di file save.' };
@@ -898,6 +1163,55 @@ function executeStateProfile(profile) {
     } catch (err) {
       return { ok: false, error: `Gagal dekompresi gzip: ${err?.message || 'corrupt'}` };
     }
+  } else if (compression === 'lz4') {
+    workBuf = decompressLz4Block(workBuf, 2 * 1024 * 1024);
+    if (workBuf.length === 0) {
+      return { ok: false, error: 'Gagal dekompresi LZ4 pada file save.' };
+    }
+  }
+
+  if (fmt === 'custom_decoder') {
+    const siblingFilesMap = Object.create(null);
+    try {
+      const parentDir = path.dirname(targetFile.path);
+      const siblings = fs
+        .readdirSync(parentDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name !== targetFile.name && !SKIP_SAVE_EXTS.has(path.extname(e.name).toLowerCase()))
+        .slice(0, 4);
+      for (const s of siblings) {
+        try {
+          const full = path.join(parentDir, s.name);
+          const st = fs.statSync(full);
+          if (st.size > 0 && st.size <= 8 * 1024 * 1024) {
+            const sb = fs.readFileSync(full);
+            siblingFilesMap[s.name] = new Uint8Array(sb.buffer, sb.byteOffset, sb.byteLength);
+          }
+        } catch {}
+      }
+    } catch {}
+
+    const decRes = runSandboxedDecoder(valid.saveSource.decoderCode, workBuf, targetFile, siblingFilesMap);
+    if (!decRes.ok) {
+      return { ok: false, filePath: targetFile.path, error: decRes.error };
+    }
+    const promptLines = [
+      `Engine / Source Save: ${valid.engine || 'Deep REA Tool'} (${targetFile.name})`,
+      ...decRes.displayFields.map((df) => `${df.label}: ${df.value}`),
+    ];
+    return {
+      ok: true,
+      gameType: 'ai_state_profile',
+      sourceMode: valid.sourceMode || 'deep_rea',
+      profileId: valid.gameId,
+      filePath: targetFile.path,
+      sourceLabel: `${valid.sourceMode === 'deep_rea' ? 'Tool Deep REA' : 'AI State'} (${targetFile.name})`,
+      summaryLine: decRes.summaryLine,
+      fields: decRes.fields,
+      displayFields: decRes.displayFields,
+      promptBlock: promptLines.join('\n'),
+      analysisSummary: valid.summary || '',
+      updatedAt: new Date(targetFile.mtimeMs).toISOString(),
+    };
   }
 
   let parsedJson = null;
@@ -978,7 +1292,14 @@ function executeStateProfile(profile) {
         rawVal = undefined;
       }
     } else if (fmt === 'binary_offsets') {
-      const off = parseNumericToken(spec.offset);
+      let off = parseNumericToken(spec.offset);
+      if (spec.anchorText || spec.anchorHex) {
+        const anchorBuf = spec.anchorHex
+          ? Buffer.from(spec.anchorHex, 'hex')
+          : Buffer.from(spec.anchorText, 'utf8');
+        const anchorIdx = anchorBuf.length > 0 ? workBuf.indexOf(anchorBuf) : -1;
+        off = anchorIdx >= 0 ? anchorIdx + off : -1;
+      }
       const isBE = spec.endian === 'BE';
       if (off >= 0 && off < workBuf.length) {
         if (spec.valueType === 'i8' && off + 1 <= workBuf.length) {
@@ -1041,8 +1362,10 @@ function executeStateProfile(profile) {
   return {
     ok: true,
     gameType: 'ai_state_profile',
+    sourceMode: valid.sourceMode || 'ai',
     profileId: valid.gameId,
-    sourceLabel: `AI State (${targetFile.name})`,
+    filePath: targetFile.path,
+    sourceLabel: `${valid.sourceMode === 'deep_rea' ? 'Tool Deep REA' : 'AI State'} (${targetFile.name})`,
     summaryLine: summaryParts.join(' • '),
     fields,
     displayFields,
@@ -1052,18 +1375,356 @@ function executeStateProfile(profile) {
   };
 }
 
+const DECODER_LIBRARY_FILENAME = 'decoder-library.json';
+const MAX_DECODER_LIBRARY_ENTRIES = 100;
+
+function getDecoderLibraryPath(userDataDir = '') {
+  if (!userDataDir) return '';
+  return path.join(userDataDir, DECODER_LIBRARY_FILENAME);
+}
+
+function readFileHeaderMagicHex(filePath) {
+  if (!filePath) return '';
+  let fd = null;
+  try {
+    if (!fs.existsSync(filePath)) return '';
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 4) return '';
+    const buf = Buffer.alloc(4);
+    fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, buf, 0, 4, 0);
+    if (bytesRead < 4) return '';
+    return buf.toString('hex').toLowerCase();
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+}
+
+function computeDecoderTemplateKey(profile) {
+  const { createHash } = require('node:crypto');
+  const ss = profile?.saveSource || {};
+  const fields = Array.isArray(profile?.fields) ? profile.fields : [];
+  const payload = {
+    strategy: profile?.strategy || '',
+    format: ss.format || '',
+    compression: ss.compression || 'none',
+    headerOffset: ss.headerOffset || 0,
+    xorKey: ss.xorKey || '',
+    decoderCode: ss.decoderCode || '',
+    fields: fields.map((f) => ({
+      name: f.name || '',
+      path: f.path || '',
+      offset: f.offset || '',
+      anchorText: f.anchorText || '',
+      anchorHex: f.anchorHex || '',
+      valueType: f.valueType || '',
+    })),
+  };
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16);
+}
+
+function matchesSimpleFilePattern(fileName = '', pattern = '') {
+  const name = String(fileName || '').trim();
+  const pat = String(pattern || '').trim();
+  if (!name || !pat) return false;
+  const escaped = pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  try {
+    return new RegExp(`^${escaped}$`, 'i').test(name);
+  } catch {
+    return name.toLowerCase() === pat.toLowerCase();
+  }
+}
+
+function writeDecoderLibraryEntries(libPath, entries) {
+  const dir = path.dirname(libPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${libPath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify({ version: 1, entries }, null, 2), 'utf8');
+  fs.renameSync(tmpPath, libPath);
+}
+
+function buildTemplateEntryFromProfile(profile, options = {}) {
+  const check = validateStateProfile(profile);
+  if (!check.ok) return null;
+  const valid = check.profile;
+  if (valid.strategy !== 'save_file' || !valid.saveSource) return null;
+
+  let magicHex = String(options.headerMagicHex || '').trim().toLowerCase();
+  if (!magicHex && options.sampleFilePath) {
+    magicHex = readFileHeaderMagicHex(options.sampleFilePath);
+  }
+  if (!magicHex && valid.saveSource.dir) {
+    const matched = findMatchingSaveFile(valid.saveSource);
+    if (matched?.path) {
+      magicHex = readFileHeaderMagicHex(matched.path);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const templateCopy = JSON.parse(JSON.stringify(valid));
+  delete templateCopy.gameId;
+  delete templateCopy.gameName;
+  delete templateCopy.createdAt;
+  delete templateCopy.updatedAt;
+  if (templateCopy.saveSource) {
+    templateCopy.saveSource.dir = '';
+  }
+
+  return {
+    id: computeDecoderTemplateKey(valid),
+    originGameId: valid.gameId,
+    originGameName: valid.gameName || valid.gameId,
+    sourceMode: valid.sourceMode || 'deep_rea',
+    engine: String(options.engine || valid.engine || '').trim(),
+    format: valid.saveSource.format,
+    strategy: valid.strategy,
+    filePattern: valid.saveSource.filePattern || '',
+    headerMagicHex: magicHex,
+    summary: valid.summary || '',
+    profileTemplate: templateCopy,
+    usedCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function loadDecoderLibrary(userDataDir = '') {
+  const libPath = getDecoderLibraryPath(userDataDir);
+  if (!libPath) return [];
+
+  if (!fs.existsSync(libPath)) {
+    const profilesDir = getStateProfilesDir(userDataDir);
+    if (!profilesDir || !fs.existsSync(profilesDir)) return [];
+    const seededMap = new Map();
+    try {
+      const files = fs.readdirSync(profilesDir).filter((f) => f.endsWith('.json'));
+      for (const file of files) {
+        try {
+          const raw = JSON.parse(fs.readFileSync(path.join(profilesDir, file), 'utf8'));
+          const entry = buildTemplateEntryFromProfile(raw);
+          if (entry && !seededMap.has(entry.id)) {
+            seededMap.set(entry.id, entry);
+          }
+        } catch {
+          // Skip malformed profile file
+        }
+      }
+      const seeded = Array.from(seededMap.values()).slice(0, MAX_DECODER_LIBRARY_ENTRIES);
+      if (seeded.length > 0) {
+        writeDecoderLibraryEntries(libPath, seeded);
+      }
+      return seeded;
+    } catch {
+      return [];
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(fs.readFileSync(libPath, 'utf8'));
+    const entries = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.entries) ? parsed.entries : []);
+    return entries.filter((e) => e && e.id && e.profileTemplate && typeof e.profileTemplate === 'object');
+  } catch {
+    return [];
+  }
+}
+
+function saveSharedDecoderTemplate(profile, userDataDir = '', options = {}) {
+  const libPath = getDecoderLibraryPath(userDataDir);
+  if (!libPath) return { ok: false, error: 'userDataDir tidak valid.' };
+
+  const newEntry = buildTemplateEntryFromProfile(profile, options);
+  if (!newEntry) return { ok: false, error: 'Profil state tidak valid untuk pustaka decoder.' };
+
+  const existing = loadDecoderLibrary(userDataDir);
+  const idx = existing.findIndex((e) => e.id === newEntry.id);
+  const now = new Date().toISOString();
+
+  if (idx >= 0) {
+    const prev = existing[idx];
+    existing[idx] = {
+      ...prev,
+      ...newEntry,
+      engine: newEntry.engine || prev.engine || '',
+      headerMagicHex: newEntry.headerMagicHex || prev.headerMagicHex || '',
+      usedCount: Number(prev.usedCount) || 0,
+      createdAt: prev.createdAt || now,
+      updatedAt: now,
+    };
+  } else {
+    existing.unshift(newEntry);
+  }
+
+  const trimmed = existing.slice(0, MAX_DECODER_LIBRARY_ENTRIES);
+  writeDecoderLibraryEntries(libPath, trimmed);
+  return { ok: true, filePath: libPath, entry: idx >= 0 ? existing[idx] : newEntry, total: trimmed.length };
+}
+
+function tryMatchSharedDecoder(game, recon, userDataDir = '') {
+  if (!userDataDir || !game?.id || !Array.isArray(recon?.files) || recon.files.length === 0) {
+    return null;
+  }
+  const library = loadDecoderLibrary(userDataDir);
+  if (library.length === 0) return null;
+
+  const candidates = recon.files
+    .filter((f) => f && f.path && f.name && fs.existsSync(f.path))
+    .map((f) => {
+      const size = Number(f.size) || 0;
+      return {
+        ...f,
+        size,
+        ext: path.extname(f.name).toLowerCase(),
+        magicHex: readFileHeaderMagicHex(f.path),
+      };
+    })
+    .filter((f) => f.size >= 8 && f.size <= 50 * 1024 * 1024);
+
+  if (candidates.length === 0) return null;
+
+  const ownProfile = loadStateProfile(game.id, userDataDir);
+
+  const pairs = [];
+  for (const entry of library) {
+    if (ownProfile && entry.originGameId === game.id) continue;
+    const ss = entry?.profileTemplate?.saveSource;
+    if (!ss) continue;
+    const fields = Array.isArray(entry.profileTemplate.fields) ? entry.profileTemplate.fields : [];
+    const hasAnyAnchor = fields.some((f) => Boolean(f?.anchorText || f?.anchorHex));
+    const isFixedBinaryOffset = ss.format === 'binary_offsets' && !hasAnyAnchor;
+
+    // Fixed-offset binary_offsets templates without an anchor MUST have a 4-byte header magic guard
+    if (isFixedBinaryOffset && !entry.headerMagicHex) continue;
+
+    const entryExt = entry.filePattern ? path.extname(entry.filePattern).toLowerCase() : '';
+    for (const file of candidates) {
+      const sameMagic = Boolean(entry.headerMagicHex && file.magicHex && file.magicHex === entry.headerMagicHex);
+      const patternMatched = Boolean(entry.filePattern && matchesSimpleFilePattern(file.name, entry.filePattern));
+      const sameExt = Boolean(entryExt && entryExt === file.ext);
+
+      if (isFixedBinaryOffset && !sameMagic) {
+        continue;
+      }
+      // Require at least one structural similarity signal (same 4-byte magic, matching filename pattern, or same extension)
+      if (!sameMagic && !patternMatched && !sameExt) {
+        continue;
+      }
+
+      let score = 0;
+      if (entry.headerMagicHex && file.magicHex) {
+        score += sameMagic ? 50 : -10;
+      }
+      if (entry.engine && recon.engine && String(entry.engine).toLowerCase() === String(recon.engine).toLowerCase()) {
+        score += 25;
+      }
+      if (patternMatched) {
+        score += 20;
+      } else if (sameExt) {
+        score += 12;
+      }
+      if (!/config|setting|graphics|input|audio|shader/i.test(file.name)) score += 8;
+
+      pairs.push({ entry, file, score });
+    }
+  }
+
+  pairs.sort((a, b) => b.score - a.score);
+
+  const now = new Date().toISOString();
+  for (const { entry, file } of pairs) {
+    const ss = entry.profileTemplate.saveSource || {};
+    const testProfile = {
+      ...entry.profileTemplate,
+      gameId: game.id,
+      gameName: game.name || game.id,
+      saveSource: {
+        ...ss,
+        dir: path.dirname(file.path),
+        filePattern: file.name,
+        recursive: false,
+      },
+      sourceMode: entry.sourceMode || entry.profileTemplate.sourceMode || 'deep_rea',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const execRes = executeStateProfile(testProfile);
+
+    if (
+      execRes &&
+      execRes.ok &&
+      Array.isArray(execRes.displayFields) &&
+      execRes.displayFields.length > 0 &&
+      execRes.summaryLine
+    ) {
+      const nextFilePattern =
+        entry.filePattern && matchesSimpleFilePattern(file.name, entry.filePattern)
+          ? entry.filePattern
+          : file.name;
+      const profileToSave = {
+        ...testProfile,
+        saveSource: {
+          ...ss,
+          dir: path.dirname(file.path),
+          filePattern: nextFilePattern,
+          recursive: ss.recursive !== false,
+        },
+      };
+      const saved = saveStateProfile(profileToSave, userDataDir);
+      const finalProfile = saved.ok ? saved.profile : profileToSave;
+
+      // Increment usedCount in library
+      const libPath = getDecoderLibraryPath(userDataDir);
+      const libIdx = library.findIndex((e) => e.id === entry.id);
+      if (libIdx >= 0 && libPath) {
+        library[libIdx] = {
+          ...library[libIdx],
+          usedCount: (Number(library[libIdx].usedCount) || 0) + 1,
+          updatedAt: now,
+        };
+        try {
+          writeDecoderLibraryEntries(libPath, library);
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      return {
+        ok: true,
+        profile: finalProfile,
+        execRes,
+        template: entry,
+      };
+    }
+  }
+
+  return null;
+}
+
 module.exports = {
   getStateProfilesDir,
   getStateProfilePath,
+  getDecoderLibraryPath,
   scanGvasProperties,
   extractUtf16Strings,
   applyXorKey,
   decompressLz4Block,
+  validateDecoderCode,
   extractAiStateProfileBlock,
   validateStateProfile,
   loadStateProfile,
   saveStateProfile,
   deleteStateProfile,
+  loadDecoderLibrary,
+  saveSharedDecoderTemplate,
+  tryMatchSharedDecoder,
   findMatchingSaveFile,
   executeStateProfile,
 };

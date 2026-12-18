@@ -6,18 +6,60 @@ const {
   normalizeGameName,
   inferGameNameFromPath,
   isGoodTitleMatch,
+  scoreMetadataCandidate,
   pickBestRawgTrailer,
   extractRawgScreenshots,
   stripEditionSuffixes,
   pickBestYouTubeTrailerFromHtml,
   buildIgdbImageUrl,
   parseIgdbGamePayload,
+  resolveSafeCoverPath,
 } = require('./utils');
 
 function getCoversDir() {
   const dir = path.join(app.getPath('userData'), 'covers');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function getPreviewCoversDir(userDataDir = '') {
+  const base = userDataDir || app.getPath('userData');
+  const dir = path.join(base, 'covers-cache');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function prunePreviewCoversLru(maxBytes = 100 * 1024 * 1024, dirOverride = '') {
+  const dir = dirOverride || getPreviewCoversDir();
+  let ents;
+  try {
+    ents = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  const files = [];
+  let totalBytes = 0;
+  for (const ent of ents) {
+    if (!ent.isFile()) continue;
+    const full = path.join(dir, ent.name);
+    try {
+      const st = fs.statSync(full);
+      files.push({ full, size: st.size, mtimeMs: st.mtimeMs });
+      totalBytes += st.size;
+    } catch {}
+  }
+  if (totalBytes <= maxBytes) return 0;
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  let removed = 0;
+  for (const f of files) {
+    if (totalBytes <= maxBytes) break;
+    try {
+      fs.unlinkSync(f.full);
+      totalBytes -= f.size;
+      removed += 1;
+    } catch {}
+  }
+  return removed;
 }
 
 function inferImageExtension(contentType = '', urlOrPath = '') {
@@ -66,7 +108,7 @@ const DEFAULT_FETCH_HEADERS = {
   'User-Agent': 'GameContainer/2.0 (desktop game launcher)',
 };
 
-async function cacheCoverFromUrl(url, prefix = 'cover') {
+async function fetchImageBufferToDir(url, destDir, prefix = 'cover', uriBase = 'gamecover://media') {
   if (!url || typeof url !== 'string') return null;
   if (url.startsWith('gamecover://')) return url;
 
@@ -87,10 +129,39 @@ async function cacheCoverFromUrl(url, prefix = 'cover') {
 
     const ext = inferImageExtension(contentType, url);
     const filename = `${sanitizePrefix(prefix)}-${crypto.randomUUID().slice(0, 8)}${ext}`;
-    fs.writeFileSync(path.join(getCoversDir(), filename), buffer);
-    return `gamecover://media/${filename}`;
+    fs.writeFileSync(path.join(destDir, filename), buffer);
+    return `${uriBase}/${filename}`;
   } catch {
     return null;
+  }
+}
+
+async function cacheCoverFromUrl(url, prefix = 'cover') {
+  return fetchImageBufferToDir(url, getCoversDir(), prefix, 'gamecover://media');
+}
+
+async function cachePreviewCoverFromUrl(url, prefix = 'cover') {
+  const previewDir = getPreviewCoversDir();
+  const uri = await fetchImageBufferToDir(url, previewDir, prefix, 'gamecover://preview');
+  if (uri) prunePreviewCoversLru(100 * 1024 * 1024, previewDir);
+  return uri;
+}
+
+function promotePreviewCoverToPermanent(coverUri = '') {
+  const raw = String(coverUri || '').trim();
+  if (!raw.startsWith('gamecover://preview/')) return raw;
+  try {
+    const url = new URL(raw);
+    const relName = url.pathname.replace(/^\/+/, '');
+    const srcPath = resolveSafeCoverPath(getPreviewCoversDir(), relName);
+    if (!srcPath || !fs.existsSync(srcPath)) return '';
+    const dstPath = path.join(getCoversDir(), path.basename(srcPath));
+    if (!fs.existsSync(dstPath)) {
+      fs.copyFileSync(srcPath, dstPath);
+    }
+    return `gamecover://media/${path.basename(dstPath)}`;
+  } catch {
+    return '';
   }
 }
 
@@ -362,16 +433,40 @@ async function resolveRawgMediaWithFallback(moviesData, shotsData, detailData, o
   return { trailerUrl, screenshots, logoUrl };
 }
 
-async function fetchRawgMetadata(gameName, apiKey) {
+async function fetchRawgMetadata(gameName, apiKey, context = {}) {
   if (!apiKey || !gameName) return null;
   try {
     const normalized = normalizeGameName(gameName);
     if (!normalized) return null;
 
     const searchData = await fetchJsonWithTimeout(
-      `https://api.rawg.io/api/games?search=${encodeURIComponent(normalized)}&page_size=1&key=${encodeURIComponent(apiKey)}`
+      `https://api.rawg.io/api/games?search=${encodeURIComponent(normalized)}&page_size=8&key=${encodeURIComponent(apiKey)}`
     );
-    const first = searchData?.results && searchData.results[0];
+    const results = Array.isArray(searchData?.results) ? searchData.results : [];
+    if (results.length === 0) return null;
+
+    let first = null;
+    let bestScore = -Infinity;
+    for (const candidate of results) {
+      if (!candidate?.name) continue;
+      const scored = scoreMetadataCandidate(
+        normalized,
+        {
+          name: candidate.name,
+          platforms: Array.isArray(candidate.platforms)
+            ? candidate.platforms.map((p) => p?.platform?.name).filter(Boolean)
+            : [],
+          ratingCount: (Number(candidate.ratings_count) || 0) + (Number(candidate.added) || 0),
+          released: candidate.released || '',
+          hasCover: Boolean(candidate.background_image),
+        },
+        context
+      );
+      if (scored.ok && scored.score >= 55 && scored.score > bestScore) {
+        bestScore = scored.score;
+        first = candidate;
+      }
+    }
     if (!first) return null;
 
     let description = '';
@@ -496,6 +591,23 @@ async function getIgdbAccessToken(clientId, clientSecret, { forceRefresh = false
   }
 }
 
+const MIN_IGDB_INTERVAL_MS = 340;
+let igdbQueueTail = Promise.resolve();
+let igdbLastRequestAt = 0;
+
+function runWithIgdbPace(fn) {
+  const next = igdbQueueTail.then(async () => {
+    const wait = Math.max(0, igdbLastRequestAt + MIN_IGDB_INTERVAL_MS - Date.now());
+    if (wait > 0) {
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    igdbLastRequestAt = Date.now();
+    return fn();
+  });
+  igdbQueueTail = next.catch(() => {});
+  return next;
+}
+
 async function queryIgdb(endpoint, bodyText, settings = {}, _retried = false) {
   const clientId = String(settings?.igdbClientId || '').trim();
   const clientSecret = String(settings?.igdbClientSecret || '').trim();
@@ -503,22 +615,32 @@ async function queryIgdb(endpoint, bodyText, settings = {}, _retried = false) {
   if (auth.error) return { error: auth.error };
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    const res = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
-      method: 'POST',
-      headers: {
-        'Client-ID': clientId,
-        Authorization: `Bearer ${auth.token}`,
-        Accept: 'application/json',
-        'Content-Type': 'text/plain',
-      },
-      body: bodyText,
-      signal: controller.signal,
+    const res = await runWithIgdbPace(async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        return await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Client-ID': clientId,
+            Authorization: `Bearer ${auth.token}`,
+            Accept: 'application/json',
+            'Content-Type': 'text/plain',
+          },
+          body: bodyText,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
     });
-    clearTimeout(timer);
 
     if (res.status === 401 && !_retried) {
+      return queryIgdb(endpoint, bodyText, settings, true);
+    }
+
+    if (res.status === 429 && !_retried) {
+      await new Promise((r) => setTimeout(r, 1100));
       return queryIgdb(endpoint, bodyText, settings, true);
     }
 
@@ -551,25 +673,56 @@ async function testIgdbConnection({ clientId, clientSecret } = {}) {
 }
 
 const IGDB_GAME_FIELDS =
-  'id,name,summary,first_release_date,total_rating,aggregated_rating,genres.name,game_modes.name,platforms.abbreviation,platforms.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id,videos.name';
+  'id,name,summary,first_release_date,total_rating,aggregated_rating,total_rating_count,follows,hypes,game_type,category,version_parent,alternative_names.name,genres.name,game_modes.name,platforms.id,platforms.abbreviation,platforms.name,cover.image_id,artworks.image_id,screenshots.image_id,videos.video_id,videos.name';
 
-async function fetchIgdbMetadata(gameName, settings = {}) {
+async function fetchIgdbMetadata(gameName, settings = {}, context = {}) {
   if (!settings?.igdbClientId || !settings?.igdbClientSecret || !gameName) return null;
   const cleanName = escapeIgdbQuery(normalizeGameName(gameName));
   if (!cleanName || cleanName.length < 2) return null;
 
   const res = await queryIgdb(
     'games',
-    `search "${cleanName}"; fields ${IGDB_GAME_FIELDS}; limit 8;`,
+    `search "${cleanName}"; fields ${IGDB_GAME_FIELDS}; limit 15;`,
     settings
   );
   const rows = Array.isArray(res.data) ? res.data : [];
   if (rows.length === 0) return null;
 
   const stripped = stripEditionSuffixes(cleanName);
-  const match =
-    rows.find((g) => isGoodTitleMatch(cleanName, g.name)) ||
-    (stripped && stripped !== cleanName ? rows.find((g) => isGoodTitleMatch(stripped, g.name)) : null);
+  let match = null;
+  let bestScore = -Infinity;
+
+  for (const g of rows) {
+    if (!g?.name) continue;
+    const candPayload = {
+      name: g.name,
+      platforms: (g.platforms || []).flatMap((p) => [p?.abbreviation, p?.name].filter(Boolean)),
+      platformIds: (g.platforms || []).map((p) => Number(p?.id)).filter(Boolean),
+      gameType: typeof g.game_type === 'number' ? g.game_type : null,
+      category: typeof g.category === 'number' ? g.category : null,
+      ratingCount: Number(g.total_rating_count) || 0,
+      follows: Number(g.follows) || 0,
+      hypes: Number(g.hypes) || 0,
+      released:
+        typeof g.first_release_date === 'number'
+          ? new Date(g.first_release_date * 1000).toISOString().slice(0, 10)
+          : '',
+      hasCover: Boolean(g.cover?.image_id),
+      alternativeNames: (g.alternative_names || []).map((a) => a?.name).filter(Boolean),
+    };
+
+    const s1 = scoreMetadataCandidate(cleanName, candPayload, context);
+    const s2 =
+      stripped && stripped !== cleanName
+        ? scoreMetadataCandidate(stripped, candPayload, context)
+        : { ok: false, score: -999 };
+
+    const bestOfRow = s1.score >= s2.score ? s1 : s2;
+    if (bestOfRow.ok && bestOfRow.score > bestScore) {
+      bestScore = bestOfRow.score;
+      match = g;
+    }
+  }
   if (!match) return null;
 
   const parsed = parseIgdbGamePayload(match);
@@ -583,15 +736,39 @@ async function fetchIgdbMetadata(gameName, settings = {}) {
   return parsed;
 }
 
-async function fetchBestMetadataAndCovers(game, settings = {}, { forceCover = false } = {}) {
+const CONSOLE_EXCLUSIVE_SYSTEMS = new Set([
+  'Nintendo Switch 2',
+  'Nintendo Switch',
+  'Nintendo 64',
+  'Nintendo 3DS',
+  'Nintendo DS',
+  'GameCube',
+  'Wii',
+  'Wii U',
+  'SNES',
+  'NES',
+  'Game Boy',
+  'Game Boy Advance',
+  'PlayStation',
+  'PlayStation 2',
+  'PlayStation Portable',
+]);
+
+async function fetchBestMetadataAndCovers(game, settings = {}, { forceCover = false, previewCache = false } = {}) {
+  const saveCoverUrl = previewCache ? cachePreviewCoverFromUrl : cacheCoverFromUrl;
   let result = null;
   const inferredName = game.path ? inferGameNameFromPath(game.path) : '';
   const hasIgdb = Boolean(settings.igdbClientId && settings.igdbClientSecret);
   const isConsoleLike = game.source === 'recomp' || game.source === 'emulator';
+  const metaContext = {
+    consoleName: game.consoleName || game.console || '',
+    year: game.year || null,
+  };
+  const skipSteam = isConsoleLike && CONSOLE_EXCLUSIVE_SYSTEMS.has(metaContext.consoleName);
 
-  // 0. For console/recomp/emulator games, prioritize IGDB (native 2:3 box art + official trailers)
+  // 0. For console/recomp/emulator games, prioritize IGDB (native 2:3 box art + console-aware remake matching)
   if (isConsoleLike && hasIgdb && (game.name || inferredName)) {
-    result = await fetchIgdbMetadata(game.name || inferredName, settings);
+    result = await fetchIgdbMetadata(game.name || inferredName, settings, metaContext);
   }
 
   // 1. Direct Steam AppID lookup (0 API key)
@@ -599,24 +776,24 @@ async function fetchBestMetadataAndCovers(game, settings = {}, { forceCover = fa
     result = await fetchSteamAppDetails(game.externalId);
   }
 
-  // 2. Steam Store search by game.name (0 API key)
-  if (!result && game.name) {
+  // 2. Steam Store search by game.name (skip for console exclusives to avoid wrong PC indie matches)
+  if (!result && !skipSteam && game.name) {
     result = await fetchSteamMetadataByName(game.name);
   }
 
   // 3. Second try using folder-inferred name (helps for raw exe names like DD2, *-Win64-Shipping, etc.)
-  if (!result && inferredName && inferredName.toLowerCase() !== (game.name || '').toLowerCase()) {
+  if (!result && !skipSteam && inferredName && inferredName.toLowerCase() !== (game.name || '').toLowerCase()) {
     result = await fetchSteamMetadataByName(inferredName);
   }
 
   // 4. IGDB fallback for PC games not listed on Steam (or if Steam had no match)
   if (!result && !isConsoleLike && hasIgdb && (inferredName || game.name)) {
-    result = await fetchIgdbMetadata(inferredName || game.name, settings);
+    result = await fetchIgdbMetadata(inferredName || game.name, settings, metaContext);
   }
 
-  // 5. Optional RAWG fallback if user configured a key
+  // 5. Optional RAWG fallback if user configured a key (strictly scored against title + console)
   if (!result && settings.rawgApiKey) {
-    result = await fetchRawgMetadata(inferredName || game.name, settings.rawgApiKey);
+    result = await fetchRawgMetadata(inferredName || game.name, settings.rawgApiKey, metaContext);
   }
 
   // 6. Keyless Wikipedia fallback for console/Switch/PS4 exclusives & recomp ports
@@ -650,16 +827,16 @@ async function fetchBestMetadataAndCovers(game, settings = {}, { forceCover = fa
 
   if (forceCover || !cover) {
     if (result.coverUrl) {
-      cover = (await cacheCoverFromUrl(result.coverUrl, prefix)) || '';
+      cover = (await saveCoverUrl(result.coverUrl, prefix)) || '';
     }
     if (!cover && result.fallbackCoverUrl && result.fallbackCoverUrl !== result.coverUrl) {
-      cover = (await cacheCoverFromUrl(result.fallbackCoverUrl, `${prefix}-hdr`)) || '';
+      cover = (await saveCoverUrl(result.fallbackCoverUrl, `${prefix}-hdr`)) || '';
     }
   }
 
   if (forceCover || !hero) {
     if (result.heroUrl && result.heroUrl !== result.coverUrl) {
-      hero = (await cacheCoverFromUrl(result.heroUrl, `${prefix}-hero`)) || '';
+      hero = (await saveCoverUrl(result.heroUrl, `${prefix}-hero`)) || '';
     }
     if (!hero) {
       hero = cover || '';
@@ -667,10 +844,11 @@ async function fetchBestMetadataAndCovers(game, settings = {}, { forceCover = fa
   }
 
   if ((forceCover || !logo) && result.logoUrl) {
-    logo = (await cacheCoverFromUrl(result.logoUrl, `${prefix}-logo`)) || '';
+    logo = (await saveCoverUrl(result.logoUrl, `${prefix}-logo`)) || '';
   }
 
   return {
+    igdbId: !result.appId && !result.wikiTitle && result.id ? String(result.id) : '',
     matchedName: result.officialName || '',
     cover,
     hero,
@@ -1374,7 +1552,11 @@ async function fetchMetadataByCandidate({ source = 'steam', id, settings = {} })
 
 module.exports = {
   getCoversDir,
+  getPreviewCoversDir,
+  prunePreviewCoversLru,
   cacheCoverFromUrl,
+  cachePreviewCoverFromUrl,
+  promotePreviewCoverToPermanent,
   cacheCoverFromFile,
   fetchSteamAssetsBatch,
   fetchSteamAppDetails,

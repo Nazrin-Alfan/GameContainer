@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion, useScroll, useTransform } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -25,6 +25,8 @@ import {
 } from './components/Icons.jsx';
 import { GameDetailView } from './components/GameDetailView.jsx';
 import { GameCover } from './components/GameCover.jsx';
+import { CollectorCase3D } from './components/CollectorCase3D.jsx';
+import { KineticImpactSparks } from './components/KineticImpactSparks.jsx';
 import { InteractiveMapPanel } from './components/InteractiveMapPanel.jsx';
 import { EditGameModal } from './components/EditGameModal.jsx';
 import { SettingsModal } from './components/SettingsModal.jsx';
@@ -43,6 +45,7 @@ import { AiCompanionDrawer } from './components/AiCompanionDrawer.jsx';
 import { GameOptimizerModal } from './components/GameOptimizerModal.jsx';
 import { DownloadsView } from './components/DownloadsView.jsx';
 import { triggerHaptic, useGamepad } from './hooks/useGamepad.js';
+import { findNextSpatialTarget } from './hooks/useSpatialNav.js';
 import { usePowerSuspend } from './hooks/usePowerSuspend.js';
 import { extractAmbientPalette } from './utils/ambientColor.js';
 import { buildSmartCollections, filterByCollection } from './utils/collections.js';
@@ -75,6 +78,7 @@ export default function App() {
     steamGridDbApiKey: '',
     googleApiKey: '',
     googleCx: '',
+    aiEnabled: false,
     aiProvider: 'gemini',
     aiProtocol: 'gemini',
     aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -143,6 +147,11 @@ export default function App() {
   const [focusedGridIndex, setFocusedGridIndex] = useState(0);
   const [stageGameId, setStageGameId] = useState(null);
   const [stageLogoFailed, setStageLogoFailed] = useState(false);
+  const [stageNavDir, setStageNavDir] = useState(1);
+  const [stageWipeSeq, setStageWipeSeq] = useState(0);
+  const [stageSparkSeq, setStageSparkSeq] = useState(0);
+  const prevStageIdxRef = useRef(0);
+  const prevStageIdRef = useRef('');
   const [detailActionIndex, setDetailActionIndex] = useState(0);
   const [deleteFocusIndex, setDeleteFocusIndex] = useState(0);
   const [bigPictureMode, setBigPictureMode] = useState(false);
@@ -177,7 +186,6 @@ export default function App() {
   const [trailerPaused, setTrailerPaused] = useState(false);
   const [stageVideoState, setStageVideoState] = useState({ ready: false, playing: false, height: 0 });
   const [childTrailerAudioActive, setChildTrailerAudioActive] = useState(false);
-  const [headerSolid, setHeaderSolid] = useState(false);
   const [stageInView, setStageInView] = useState(true);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [attractModeOpen, setAttractModeOpen] = useState(false);
@@ -191,7 +199,16 @@ export default function App() {
   const [fallbackMapOpen, setFallbackMapOpen] = useState(false);
   const [mapExpandedModal, setMapExpandedModal] = useState(false);
   const [workbenchMode, setWorkbenchMode] = useState('docked'); // 'docked' | 'floating'
-  const [workbenchPanel, setWorkbenchPanel] = useState('ai'); // 'ai' | 'map'
+  const [workbenchPanel, setWorkbenchPanel] = useState('map'); // 'ai' | 'map'
+  const aiEnabled = Boolean(settings?.aiEnabled);
+  const aiEnabledRef = useRef(aiEnabled);
+  useEffect(() => {
+    aiEnabledRef.current = aiEnabled;
+    if (!aiEnabled) {
+      setAiDrawerOpen(false);
+      setWorkbenchPanel((prev) => (prev === 'ai' ? 'map' : prev));
+    }
+  }, [aiEnabled]);
   const [workbenchWidth, setWorkbenchWidth] = useState(424);
   const [isWideDesktop, setIsWideDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
@@ -210,6 +227,8 @@ export default function App() {
   });
 
   const libraryScrollRef = useRef(null);
+  const headerRef = useRef(null);
+  const scrollIdleTimerRef = useRef(null);
   const topSentinelRef = useRef(null);
   const stageSentinelRef = useRef(null);
   const gridRef = useRef(null);
@@ -237,9 +256,6 @@ export default function App() {
     const t = setInterval(() => setDecompClockTick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [activeDecompJob?.status]);
-
-  const { scrollY: motionScrollY } = useScroll({ container: libraryScrollRef });
-  const heroParallaxY = useTransform(motionScrollY, [0, 520], [0, 140]);
 
   const uiSoundsEnabled = settings.uiSounds !== false;
   const autoPlayTrailers = settings.autoPlayTrailers !== false;
@@ -374,6 +390,7 @@ export default function App() {
     });
 
     const unsubAiCap = window.api.onAiQuickCapture?.((capture) => {
+      if (!aiEnabledRef.current) return;
       setControlCenterOpen(false);
       setAttractModeOpen(false);
       if (capture?.ok && capture?.base64) {
@@ -393,7 +410,9 @@ export default function App() {
         [report.gameId]: report,
       }));
       showToast(
-        `Crash Doctor: ${report.gameName || 'Game'} berhenti tak terduga. Buka detail game untuk diagnosa AI.`,
+        aiEnabledRef.current
+          ? `Crash Doctor: ${report.gameName || 'Game'} berhenti tak terduga. Buka detail game untuk diagnosa AI.`
+          : `Crash Doctor: ${report.gameName || 'Game'} berhenti tak terduga. Buka detail game untuk melihat log.`,
         'error'
       );
     });
@@ -714,16 +733,21 @@ export default function App() {
     []
   );
 
+  const focusedGridIndexRef = useRef(focusedGridIndex);
+  focusedGridIndexRef.current = focusedGridIndex;
+  const stageGameIdRef = useRef(stageGameId);
+  stageGameIdRef.current = stageGameId;
+
   // Intentional 420ms Hover-Dwell for Living Hero Stage (fast sweeps only tilt cards)
   const handleCardHoverStart = useCallback(
     (game, idx) => {
-      if (focusedGridIndex !== idx) {
+      if (focusedGridIndexRef.current !== idx) {
         playHoverTick(uiSoundsEnabled);
         setFocusedGridIndex(idx);
       }
       if (!game?.id) return;
       if (dwellTimerRef.current) clearTimeout(dwellTimerRef.current);
-      if (stageGameId === game.id) {
+      if (stageGameIdRef.current === game.id) {
         setDwellingGameId(null);
         return;
       }
@@ -735,7 +759,7 @@ export default function App() {
         dwellTimerRef.current = null;
       }, 420);
     },
-    [focusedGridIndex, stageGameId, uiSoundsEnabled]
+    [uiSoundsEnabled]
   );
 
   const handleCardHoverLeave = useCallback((gameId) => {
@@ -746,6 +770,15 @@ export default function App() {
     setDwellingGameId((prev) => (prev === gameId ? null : prev));
   }, []);
 
+  const registerCardRef = useCallback((idx, el) => {
+    cardRefs.current[idx] = el;
+  }, []);
+
+  const handleCardContextMenu = useCallback((e, game) => {
+    e.preventDefault();
+    setContextMenu({ game, x: e.clientX, y: e.clientY });
+  }, []);
+
   const stageGame = useMemo(
     () => games.find((g) => g.id === stageGameId) || fallbackHeroGame || focusedGame || null,
     [games, stageGameId, fallbackHeroGame, focusedGame]
@@ -754,7 +787,16 @@ export default function App() {
   useEffect(() => {
     setStageLogoFailed(false);
     setTrailerPaused(false);
-  }, [stageGame?.id, stageGame?.logo]);
+    const nextId = stageGame?.id || '';
+    const nextIdx = nextId ? games.findIndex((g) => g.id === nextId) : 0;
+    if (nextId && prevStageIdRef.current && nextId !== prevStageIdRef.current) {
+      setStageNavDir(nextIdx >= prevStageIdxRef.current ? 1 : -1);
+      setStageWipeSeq((n) => n + 1);
+      setStageSparkSeq((n) => n + 1);
+    }
+    prevStageIdxRef.current = nextIdx >= 0 ? nextIdx : 0;
+    prevStageIdRef.current = nextId;
+  }, [stageGame?.id, stageGame?.logo, games]);
 
   const handleEnsureTrailer = useCallback(async (gameId) => {
     if (!gameId) return '';
@@ -1125,6 +1167,68 @@ export default function App() {
     return Math.max(1, cols);
   }, []);
 
+  const runModalGamepadAction = useCallback(
+    (modalRootId, action, { onClose, allowTabs = false } = {}) => {
+      if (action === 'back') {
+        playBackTick(uiSoundsEnabled);
+        onClose?.();
+        return;
+      }
+
+      if (allowTabs && (action === 'prevTab' || action === 'nextTab')) {
+        playHoverTick(uiSoundsEnabled, action === 'prevTab' ? -0.35 : 0.35);
+        window.dispatchEvent(
+          new window.CustomEvent('gc-modal-tab', { detail: { modal: modalRootId, dir: action } })
+        );
+        return;
+      }
+
+      const root = document.querySelector(`[data-modal-root="${modalRootId}"]`);
+      if (!root) return;
+
+      const SEL =
+        '[data-nav-item]:not([disabled]), button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled])';
+      const candidates = Array.from(root.querySelectorAll(SEL)).filter((el) => {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && r.height > 1;
+      });
+      if (candidates.length === 0) return;
+
+      const active = document.activeElement;
+      if (['up', 'down', 'left', 'right'].includes(action)) {
+        let next = findNextSpatialTarget(root, active, action, SEL);
+        if (!next) {
+          const curIdx = candidates.indexOf(active);
+          if (curIdx === -1) {
+            next = candidates[0];
+          } else if (action === 'down' || action === 'right') {
+            next = candidates[(curIdx + 1) % candidates.length];
+          } else {
+            next = candidates[(curIdx - 1 + candidates.length) % candidates.length];
+          }
+        }
+        if (next) {
+          next.focus({ preventScroll: false });
+          next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          playHoverTick(uiSoundsEnabled);
+        }
+        return;
+      }
+
+      if (action === 'confirm') {
+        if (root.contains(active) && typeof active?.click === 'function') {
+          playConfirmChime(uiSoundsEnabled);
+          active.click();
+        } else {
+          candidates[0].focus({ preventScroll: false });
+          playHoverTick(uiSoundsEnabled);
+        }
+      }
+    },
+    [uiSoundsEnabled]
+  );
+
   // Unified Controller & Keyboard Navigation Handler
   const handleInputAction = useCallback(
     (action) => {
@@ -1163,10 +1267,22 @@ export default function App() {
       }
 
       if (controlCenterOpen) {
-        if (action === 'back' || action === 'openSettings') {
+        if (action === 'openSettings') {
           playBackTick(uiSoundsEnabled);
           setControlCenterOpen(false);
+        } else {
+          runModalGamepadAction('control-center', action, {
+            onClose: () => setControlCenterOpen(false),
+            allowTabs: true,
+          });
         }
+        return;
+      }
+
+      if (shortcutsOpen) {
+        runModalGamepadAction('shortcuts', action, {
+          onClose: () => setShortcutsOpen(false),
+        });
         return;
       }
 
@@ -1217,11 +1333,16 @@ export default function App() {
       }
 
       if (editingGame) {
-        if (action === 'back') setEditingGame(null);
+        runModalGamepadAction('edit-game', action, {
+          onClose: () => setEditingGame(null),
+          allowTabs: true,
+        });
         return;
       }
       if (optimizerGame) {
-        if (action === 'back') setOptimizerGame(null);
+        runModalGamepadAction('optimizer', action, {
+          onClose: () => setOptimizerGame(null),
+        });
         return;
       }
       if (aiDrawerOpen && !(isWideDesktop && workbenchMode === 'docked' && !bigPictureMode)) {
@@ -1229,7 +1350,10 @@ export default function App() {
         return;
       }
       if (showSettings) {
-        if (action === 'back') setShowSettings(false);
+        runModalGamepadAction('settings', action, {
+          onClose: () => setShowSettings(false),
+          allowTabs: true,
+        });
         return;
       }
 
@@ -1301,6 +1425,20 @@ export default function App() {
       }
 
       if (activePage === 'downloads') {
+        const dlModalRoot = ['download-setup', 'byos-sources', 'decomp-repo-paste', 'decomp-setup'].find(
+          (id) => Boolean(document.querySelector(`[data-modal-root="${id}"]`))
+        );
+        if (dlModalRoot) {
+          runModalGamepadAction(dlModalRoot, action, {
+            onClose: () => {
+              const closeBtn = document.querySelector(
+                `[data-modal-root="${dlModalRoot}"] button[aria-label^="Tutup"]`
+              );
+              closeBtn?.click();
+            },
+          });
+          return;
+        }
         if (action === 'back') {
           playBackTick(uiSoundsEnabled);
           setActivePage('library');
@@ -1387,8 +1525,10 @@ export default function App() {
       launchingGame,
       mapExpandedModal,
       moreStoreOpen,
+      runModalGamepadAction,
       scanOverlayMinimized,
       selectedGame,
+      shortcutsOpen,
       showSettings,
       toggleBigPicture,
       uiSoundsEnabled,
@@ -1444,8 +1584,13 @@ export default function App() {
 
       if (e.ctrlKey && e.key === '\\') {
         e.preventDefault();
-        setWorkbenchPanel('ai');
-        setAiDrawerOpen((prev) => !prev);
+        if (aiEnabled) {
+          setWorkbenchPanel('ai');
+          setAiDrawerOpen((prev) => !prev);
+        } else {
+          setWorkbenchPanel('map');
+          setFallbackMapOpen((prev) => !prev);
+        }
         return;
       }
 
@@ -1474,6 +1619,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activePage,
+    aiEnabled,
     bigPictureMode,
     commandOpen,
     controlCenterOpen,
@@ -1544,11 +1690,12 @@ export default function App() {
     childTrailerAudioActive,
   ]);
 
-  // Zero-re-render IntersectionObserver sentinels for header glass + off-screen trailer pause
+  // Zero-re-render IntersectionObserver sentinels + passive scroll gate for silky-smooth Windows scroll
   useEffect(() => {
     const root = libraryScrollRef.current;
     if (!root || bigPictureMode || selectedGame || activePage !== 'library') {
-      setHeaderSolid(false);
+      headerRef.current?.classList.remove('is-solid');
+      if (root) delete root.dataset.scrolling;
       setStageInView(true);
       return undefined;
     }
@@ -1557,7 +1704,7 @@ export default function App() {
       (entries) => {
         for (const ent of entries) {
           if (ent.target === topSentinelRef.current) {
-            setHeaderSolid(!ent.isIntersecting);
+            headerRef.current?.classList.toggle('is-solid', !ent.isIntersecting);
           } else if (ent.target === stageSentinelRef.current) {
             setStageInView(ent.isIntersecting);
           }
@@ -1566,9 +1713,23 @@ export default function App() {
       { root, threshold: 0 }
     );
 
+    const onScroll = () => {
+      root.dataset.scrolling = 'true';
+      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
+      scrollIdleTimerRef.current = setTimeout(() => {
+        delete root.dataset.scrolling;
+      }, 140);
+    };
+
+    root.addEventListener('scroll', onScroll, { passive: true });
     if (topSentinelRef.current) observer.observe(topSentinelRef.current);
     if (stageSentinelRef.current) observer.observe(stageSentinelRef.current);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      root.removeEventListener('scroll', onScroll);
+      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
+      delete root.dataset.scrolling;
+    };
   }, [bigPictureMode, selectedGame, activePage, showLivingStage, games.length]);
 
   // Idle Attract Mode / Cinema Screensaver timer (Console Mode only to avoid interrupting Desktop work)
@@ -1637,7 +1798,7 @@ export default function App() {
     !bigPictureMode &&
     isWideDesktop &&
     workbenchMode === 'docked' &&
-    (aiDrawerOpen || fallbackMapOpen);
+    (aiEnabled && aiDrawerOpen) || fallbackMapOpen;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1665,11 +1826,8 @@ export default function App() {
         {/* Floating Translucent UNRENDERED Header */}
         {!bigPictureMode && (
           <header
-            className={`titlebar-drag absolute top-0 left-0 right-0 z-30 h-[52px] flex items-center justify-between px-4 transition-colors duration-300 backdrop-blur-xl border-b ${
-              headerSolid
-                ? 'bg-[rgba(var(--theme-bg-rgb),0.92)] border-[var(--theme-glass-border)]'
-                : 'bg-[rgba(var(--theme-bg-rgb),0.68)] border-[var(--theme-glass-border)]'
-            }`}
+            ref={headerRef}
+            className="titlebar-drag unr-desktop-header absolute top-0 left-0 right-0 z-30 h-[52px] flex items-center justify-between px-4 transition-colors duration-300"
           >
             {/* Left: Brand Lockup + Segmented Glass Nav */}
             <div className="titlebar-no-drag flex items-center gap-3">
@@ -1865,6 +2023,7 @@ export default function App() {
                 </AnimatePresence>
               </div>
 
+              {aiEnabled && (
               <button
                 onClick={() => {
                   setWorkbenchPanel('ai');
@@ -1880,6 +2039,7 @@ export default function App() {
                 <img src={logoSubHead} alt="" className="w-3.5 h-4 object-contain" />
                 AI
               </button>
+              )}
 
               <button
                 onClick={() => toggleBigPicture(true)}
@@ -1970,6 +2130,7 @@ export default function App() {
                     setDeleteFocusIndex(0);
                     setDeleteCandidate(g);
                   }}
+                  aiEnabled={aiEnabled}
                   onOpenOptimizer={(g) => setOptimizerGame(g)}
                   onAskAi={() => {
                     setWorkbenchPanel('ai');
@@ -2075,16 +2236,25 @@ export default function App() {
               ) : activePage === 'downloads' ? (
                 <motion.div
                   key="downloads-page"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  className="h-full pt-14"
+                  transition={{ duration: 0.2 }}
+                  className="h-full"
                 >
                   <DownloadsView
                     settings={settings}
                     downloads={downloads}
                     initialTab={downloadsTab}
+                    themePreset={themePreset}
+                    ambientPalette={ambientPalette}
+                    isSuspended={isSuspended}
+                    uiSoundsEnabled={uiSoundsEnabled}
+                    cardAspect={cardAspect}
+                    onChangeCardAspect={setCardAspect}
+                    density={density}
+                    onChangeDensity={setDensity}
+                    onHeaderSolidChange={(solid) => headerRef.current?.classList.toggle('is-solid', Boolean(solid))}
                     onDownloadsChange={setDownloads}
                     onLibraryRefresh={(updatedGames) => setGames(updatedGames)}
                     onOpenGame={(gameId) => {
@@ -2107,7 +2277,7 @@ export default function App() {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.2 }}
-                  className="relative h-full overflow-y-auto"
+                  className="relative h-full overflow-y-auto overscroll-contain"
                 >
                   <div ref={topSentinelRef} aria-hidden="true" className="absolute top-10 h-1 w-px pointer-events-none" />
                   {games.length === 0 ? (
@@ -2118,7 +2288,9 @@ export default function App() {
                         SELAMAT DATANG DI UNRENDERED LAUNCHER
                       </h1>
                       <p className="text-sm text-[#DCEBD2]/80 mb-8 max-w-lg mx-auto">
-                        Kumpulkan semua game PC Anda dalam satu panggung sinematik dengan trailer HD, logo resmi, &amp; AI Companion anti-spoiler.
+                        {aiEnabled
+                          ? 'Kumpulkan semua game PC Anda dalam satu panggung sinematik dengan trailer HD, logo resmi, & AI Companion anti-spoiler.'
+                          : 'Kumpulkan semua game PC Anda dalam satu panggung sinematik dengan trailer HD, logo resmi, peta interaktif, & mode konsol.'}
                       </p>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left">
@@ -2161,14 +2333,11 @@ export default function App() {
                     </div>
                   ) : (
                     <>
-                      {/* GPU-COMPOSITED PARALLAX FULL-BLEED LIVING STAGE */}
+                      {/* GPU-COMPOSITED FULL-BLEED LIVING STAGE */}
                       {showLivingStage && (
                         <section className="relative w-full h-[66vh] min-h-[450px] max-h-[600px] overflow-hidden flex items-end">
-                          {/* Parallax Background Layers */}
-                          <motion.div
-                            className="absolute inset-0 will-change-transform"
-                            style={{ y: heroParallaxY }}
-                          >
+                          {/* Background Stage Layers */}
+                          <div className="absolute inset-0">
                             <TrailerBackdrop
                               game={stageGame}
                               trailerUrl={stageGame.metadata?.trailerUrl || ''}
@@ -2184,18 +2353,26 @@ export default function App() {
                               secondaryRgb={ambientPalette.secondary}
                               themePreset={themePreset}
                               pulseKey={stageGame.id}
-                              paused={stagePaused}
+                              paused={stagePaused || stageVideoState.playing}
                               className="absolute inset-0"
                             />
                             <div className="unr-bayer-dither absolute inset-0" />
                             {themePreset === 'cyber-deck' && (
                               <div className="cyber-grid-overlay absolute inset-0" />
                             )}
+                            {stageWipeSeq > 0 && (
+                              <div
+                                key={stageWipeSeq}
+                                className={`kinetic-diagonal-wipe ${
+                                  stageNavDir >= 0 ? 'kinetic-diagonal-wipe--right' : 'kinetic-diagonal-wipe--left'
+                                }`}
+                              />
+                            )}
 
                             <div className="cinema-grain absolute inset-0" />
                             <div className="theme-hero-scrim-v absolute inset-0" />
                             <div className="theme-hero-scrim-h absolute inset-0" />
-                          </motion.div>
+                          </div>
                           <div
                             ref={stageSentinelRef}
                             aria-hidden="true"
@@ -2205,7 +2382,7 @@ export default function App() {
                           {/* Floating Trailer Controls + Sub-Logo Watermark */}
                           <div className="absolute top-[66px] right-6 z-20 flex items-center gap-2.5">
                             {stageGame.metadata?.trailerUrl && autoPlayTrailers && (
-                              <div className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full bg-[#071801]/75 backdrop-blur-md border border-[#D8FF3D]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+                              <div className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full bg-[#071801]/90 border border-[#D8FF3D]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
                                 {stageVideoState.playing && (
                                   <span className="inline-flex items-center gap-1.5 unr-kicker text-[7px] text-[#D8FF3D] px-1">
                                     <span className="w-1.5 h-1.5 rounded-full bg-[#D8FF3D] animate-pulse" />
@@ -2235,18 +2412,12 @@ export default function App() {
                             />
                           </div>
 
-                          {/* Choreographed Stage Foreground */}
-                          <div className="relative z-10 w-full px-7 pb-18 pt-20 max-w-3xl">
-                            <AnimatePresence mode="wait">
-                              <motion.div
-                                key={stageGame.id}
-                                initial={{ opacity: 0, y: 14 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -10 }}
-                                transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-                              >
+                          {/* Choreographed Stage Foreground + 3D Collector Case */}
+                          <div className="relative z-10 w-full px-7 pb-18 pt-20 flex items-end justify-between gap-8">
+                            <div key={stageGame.id} className="flex-1 min-w-0 max-w-2xl">
+                              <div className="kinetic-wave-lead">
                                 <div className="flex flex-wrap items-center gap-2 mb-2.5">
-                                  <span className={`px-2.5 py-0.5 rounded-[7px] unr-kicker text-[7.5px] uppercase backdrop-blur-md border ${sourceBadgeClasses(stageGame.source)}`}>
+                                  <span className={`px-2.5 py-0.5 rounded-[7px] unr-kicker text-[7.5px] uppercase bg-[rgba(var(--theme-bg-rgb),0.86)] border ${sourceBadgeClasses(stageGame.source)}`}>
                                     {sourceDisplayName(stageGame.source)}
                                   </span>
                                   {runningMap[stageGame.id] && (
@@ -2281,28 +2452,34 @@ export default function App() {
                                 )}
 
                                 <div className="w-[72px] h-[3px] rounded-full bg-[#D8FF3D] mb-2.5" />
+                              </div>
 
-                                <div className="border-l-[3.5px] border-[#D8FF3D] pl-3.5 mb-4 max-w-2xl">
-                                  <p className="unr-kicker text-[7.5px] text-[#D8FF3D] mb-1">
-                                    // {formatPlaytime(stageGame.playtimeMinutes).toUpperCase()} · TERAKHIR {formatLastPlayed(stageGame.lastPlayedAt).toUpperCase()}
+                              <div className="kinetic-wave-support-a border-l-[3.5px] border-[#D8FF3D] pl-3.5 mb-4 max-w-2xl">
+                                <p className="unr-kicker text-[7.5px] text-[#D8FF3D] mb-1">
+                                  // {formatPlaytime(stageGame.playtimeMinutes).toUpperCase()} · TERAKHIR {formatLastPlayed(stageGame.lastPlayedAt).toUpperCase()}
+                                </p>
+                                {stageGame.metadata?.description && (
+                                  <p className="text-[13.5px] leading-snug text-[#DCEBD2] line-clamp-2">
+                                    {stageGame.metadata.description}
                                   </p>
-                                  {stageGame.metadata?.description && (
-                                    <p className="text-[13.5px] leading-snug text-[#DCEBD2] line-clamp-2">
-                                      {stageGame.metadata.description}
-                                    </p>
-                                  )}
-                                </div>
+                                )}
+                              </div>
 
-                                <div className="flex flex-wrap items-center gap-2.5">
+                              <div className="kinetic-wave-support-b flex flex-wrap items-center gap-2.5">
+                                <div className="relative inline-flex">
+                                  <KineticImpactSparks fireKey={stageSparkSeq} />
                                   <button
-                                    onClick={() => handleLaunchGame(stageGame.id)}
+                                    onClick={() => {
+                                      setStageSparkSeq((n) => n + 1);
+                                      handleLaunchGame(stageGame.id);
+                                    }}
                                     disabled={Boolean(runningMap[stageGame.id])}
                                     style={
                                       runningMap[stageGame.id]
                                         ? undefined
                                         : { boxShadow: '0 8px 24px rgba(216, 255, 61, 0.28), 3px 3px 0 #020800' }
                                     }
-                                    className={`inline-flex items-center gap-2 px-5 h-9 rounded-[9px] text-[13px] font-extrabold tracking-wide transition ${
+                                    className={`relative z-10 inline-flex items-center gap-2 px-5 h-9 rounded-[9px] text-[13px] font-extrabold tracking-wide transition ${
                                       runningMap[stageGame.id]
                                         ? 'bg-[#D8FF3D]/20 text-[#D8FF3D] border border-[#D8FF3D]/55'
                                         : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] hover:scale-[1.02]'
@@ -2311,42 +2488,54 @@ export default function App() {
                                     <PlayIcon className="w-4 h-4" />
                                     {runningMap[stageGame.id] ? 'Sedang Berjalan' : 'Mainkan'}
                                   </button>
-
-                                  <button
-                                    onClick={() => handleOpenDetail(stageGame.id)}
-                                    className="px-4 h-9 rounded-[9px] bg-[#12340A]/80 backdrop-blur-md border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition"
-                                  >
-                                    Detail &amp; Galeri
-                                  </button>
-
-                                  <button
-                                    onClick={() => setAiDrawerOpen(true)}
-                                    className="inline-flex items-center gap-1.5 px-4 h-9 rounded-[9px] bg-[#884CFA]/25 backdrop-blur-md border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/40 transition"
-                                  >
-                                    <SparklesIcon className="w-3.5 h-3.5 text-[#D7C2FF]" />
-                                    AI Companion
-                                  </button>
-
-                                  <button
-                                    onClick={() => handleToggleFavorite(stageGame)}
-                                    className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border transition ${
-                                      stageGame.favorite ? 'text-[#FFB020] border-[#FFB020]/60' : 'text-[#DCEBD2]/75 border-white/12 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55'
-                                    }`}
-                                    title="Favoritkan"
-                                  >
-                                    <StarIcon filled={stageGame.favorite} className="w-4 h-4" />
-                                  </button>
-
-                                  <button
-                                    onClick={() => setEditingGame(stageGame)}
-                                    className="w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border border-white/12 text-[#DCEBD2]/75 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition"
-                                    title="Edit & Cover"
-                                  >
-                                    <EditIcon className="w-4 h-4" />
-                                  </button>
                                 </div>
-                              </motion.div>
-                            </AnimatePresence>
+
+                                <button
+                                  onClick={() => handleOpenDetail(stageGame.id)}
+                                  className="px-4 h-9 rounded-[9px] bg-[#12340A]/90 border border-[#D8FF3D]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs font-semibold text-white hover:border-[#D8FF3D] transition"
+                                >
+                                  Detail &amp; Galeri
+                                </button>
+
+                                {aiEnabled && (
+                                <button
+                                  onClick={() => setAiDrawerOpen(true)}
+                                  className="inline-flex items-center gap-1.5 px-4 h-9 rounded-[9px] bg-[#884CFA]/32 border border-[#884CFA] shadow-[0_8px_22px_rgba(136,76,250,0.26)] text-xs font-semibold text-white hover:bg-[#884CFA]/40 transition"
+                                >
+                                  <SparklesIcon className="w-3.5 h-3.5 text-[#D7C2FF]" />
+                                  AI Companion
+                                </button>
+                                )}
+
+                                <button
+                                  onClick={() => handleToggleFavorite(stageGame)}
+                                  className={`w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border transition ${
+                                    stageGame.favorite ? 'text-[#FFB020] border-[#FFB020]/60' : 'text-[#DCEBD2]/75 border-white/12 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55'
+                                  }`}
+                                  title="Favoritkan"
+                                >
+                                  <StarIcon filled={stageGame.favorite} className="w-4 h-4" />
+                                </button>
+
+                                <button
+                                  onClick={() => setEditingGame(stageGame)}
+                                  className="w-9 h-9 inline-flex items-center justify-center rounded-[9px] bg-[#12340A]/80 border border-white/12 text-[#DCEBD2]/75 hover:text-[#D8FF3D] hover:border-[#D8FF3D]/55 transition"
+                                  title="Edit & Cover"
+                                >
+                                  <EditIcon className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="hidden xl:flex shrink-0 -mb-2">
+                              <CollectorCase3D
+                                game={stageGame}
+                                themePreset={themePreset}
+                                direction={stageNavDir}
+                                paused={stagePaused}
+                                compact
+                              />
+                            </div>
                           </div>
                         </section>
                       )}
@@ -2417,7 +2606,7 @@ export default function App() {
                                         handleOpenDetail(game.id);
                                       }
                                     }}
-                                    className={`group relative w-[272px] shrink-0 h-[84px] rounded-[11px] overflow-hidden bg-[#0D2405]/90 border transition-all cursor-pointer flex items-center gap-3 p-2 ${
+                                    className={`group relative w-[272px] shrink-0 h-[84px] rounded-[11px] overflow-hidden bg-[#0D2405]/90 border transition-colors cursor-pointer flex items-center gap-3 p-2 ${
                                       isRun
                                         ? 'border-[#D8FF3D] shadow-[0_0_20px_rgba(216,255,61,0.18)]'
                                         : stageGame?.id === game.id
@@ -2647,9 +2836,6 @@ export default function App() {
                                   onClick={(e) => e.stopPropagation()}
                                   className="unr-modal-panel absolute right-0 top-10 w-[340px] p-4 z-50 space-y-4"
                                 >
-                                  <span className="unr-corner unr-corner--tl" />
-                                  <span className="unr-corner unr-corner--tr" />
-
                                   {/* Sort Pills */}
                                   <div>
                                     <div className="unr-kicker-sm text-[#D8FF3D] mb-2">URUTKAN</div>
@@ -2780,24 +2966,19 @@ export default function App() {
                             {filteredGames.map((game, idx) => (
                               <PosterCard3D
                                 key={game.id}
-                                layoutId={`poster-${game.id}`}
-                                ref={(el) => {
-                                  cardRefs.current[idx] = el;
-                                }}
+                                index={idx}
+                                registerCardRef={registerCardRef}
                                 game={game}
                                 aspect={cardAspect}
                                 isRunning={Boolean(runningMap[game.id])}
                                 isFocused={showFocusRings && idx === focusedGridIndex}
                                 isDwelling={dwellingGameId === game.id}
                                 isStageLocked={stageGame?.id === game.id}
-                                onHover={() => handleCardHoverStart(game, idx)}
-                                onHoverLeave={() => handleCardHoverLeave(game.id)}
-                                onClick={() => handleOpenDetail(game.id)}
-                                onQuickPlay={() => handleLaunchGame(game.id)}
-                                onContextMenu={(e) => {
-                                  e.preventDefault();
-                                  setContextMenu({ game, x: e.clientX, y: e.clientY });
-                                }}
+                                onHover={handleCardHoverStart}
+                                onHoverLeave={handleCardHoverLeave}
+                                onClick={handleOpenDetail}
+                                onQuickPlay={handleLaunchGame}
+                                onContextMenu={handleCardContextMenu}
                               />
                             ))}
                           </div>
@@ -2826,6 +3007,7 @@ export default function App() {
               >
                 <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#041000]/90 border-b border-[#D8FF3D]/18 shrink-0">
                   <div className="flex items-center gap-1 p-0.5 rounded-[8px] bg-[#071801] border border-white/10">
+                    {aiEnabled && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2840,6 +3022,7 @@ export default function App() {
                     >
                       AI Companion
                     </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2886,7 +3069,7 @@ export default function App() {
                       gameName={selectedGame?.name || runningGames[0]?.name || 'Umum'}
                       onToggleExpand={() => setMapExpandedModal(true)}
                       onClose={() => setFallbackMapOpen(false)}
-                      onAskAiFindMap={(name, intent, targetUrl) => {
+                      onAskAiFindMap={aiEnabled ? (name, intent, targetUrl) => {
                         setWorkbenchPanel('ai');
                         setAiInitialPrompt(
                           intent === 'import_web' && targetUrl
@@ -2896,9 +3079,9 @@ export default function App() {
                               : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                         );
                         setAiDrawerOpen(true);
-                      }}
+                      } : undefined}
                     />
-                  ) : (
+                  ) : aiEnabled ? (
                     <AiCompanionDrawer
                       docked
                       open={aiDrawerOpen}
@@ -2924,14 +3107,15 @@ export default function App() {
                         setSettingsInitialTab('mobile');
                         setShowSettings(true);
                       }}
-                      onOpenOptimizer={(g) => setOptimizerGame(g)}
+                      aiEnabled={aiEnabled}
+                  onOpenOptimizer={(g) => setOptimizerGame(g)}
                       onGamesUpdated={(updated) => setGames(updated)}
                       onSettingsUpdated={(updated) => setSettings(updated)}
                       onLaunchGame={(id) => handleLaunchGame(id)}
                       onSelectDetail={(id) => handleOpenDetail(id)}
                       onToast={showToast}
                     />
-                  )}
+                  ) : null}
                 </div>
               </aside>
             </>
@@ -2967,6 +3151,7 @@ export default function App() {
               onOpenDetail={handleOpenDetail}
               onToggleFavorite={handleToggleFavorite}
               onOpenControlCenter={() => setControlCenterOpen(true)}
+              aiEnabled={aiEnabled}
               onOpenAi={() => {
                 setWorkbenchPanel('ai');
                 setAiDrawerOpen(true);
@@ -3100,17 +3285,17 @@ export default function App() {
             setSettingsInitialTab('general');
             setShowSettings(true);
           }}
-          onOpenAiCompanion={() => setAiDrawerOpen(true)}
-          onQuickCaptureAi={async () => {
+          onOpenAiCompanion={aiEnabled ? () => setAiDrawerOpen(true) : undefined}
+          onQuickCaptureAi={aiEnabled ? async () => {
             const cap = await window.api.aiCaptureScreen();
             if (cap?.ok) setAiInitialCapture(cap);
             setAiDrawerOpen(true);
-          }}
+          } : undefined}
         />
 
         {/* AI Companion Floating Slide-Over Drawer (when undocked or narrow screen) */}
         <AiCompanionDrawer
-          open={aiDrawerOpen && !isWorkbenchDockedOpen}
+          open={aiEnabled && aiDrawerOpen && !isWorkbenchDockedOpen}
           activeGame={runningGames[0] || null}
           selectedGame={selectedGame || (bigPictureMode ? filteredGames[focusedGridIndex] || null : null)}
           games={games}
@@ -3153,12 +3338,13 @@ export default function App() {
         {optimizerGame && (
           <GameOptimizerModal
             game={optimizerGame}
+            aiEnabled={aiEnabled}
             onClose={() => setOptimizerGame(null)}
-            onAskAiOptimize={(_g, prompt) => {
+            onAskAiOptimize={aiEnabled ? (_g, prompt) => {
               setAiInitialPrompt(prompt);
               setWorkbenchPanel('ai');
               setAiDrawerOpen(true);
-            }}
+            } : undefined}
             onToast={showToast}
           />
         )}
@@ -3181,7 +3367,7 @@ export default function App() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-[92vw] max-w-6xl h-[86vh] rounded-[12px] overflow-hidden border border-[#D8FF3D]/45 shadow-2xl flex flex-col bg-[#061402]"
+              className="unr-modal-panel w-[92vw] max-w-6xl h-[86vh] overflow-hidden flex flex-col"
             >
               <InteractiveMapPanel
                 gameId={selectedGame?.id || runningGames[0]?.id || 'global'}
@@ -3195,7 +3381,7 @@ export default function App() {
                   setMapExpandedModal(false);
                   if (!isWorkbenchDockedOpen) setFallbackMapOpen(false);
                 }}
-                onAskAiFindMap={(name, intent, targetUrl) => {
+                onAskAiFindMap={aiEnabled ? (name, intent, targetUrl) => {
                   setMapExpandedModal(false);
                   if (!isWorkbenchDockedOpen) setFallbackMapOpen(false);
                   setWorkbenchPanel('ai');
@@ -3207,7 +3393,7 @@ export default function App() {
                         : `Carikan URL peta interaktif web terbaik yang gratis dan paling lengkap untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan dan buka petanya.`
                   );
                   setAiDrawerOpen(true);
-                }}
+                } : undefined}
               />
             </div>
           </div>
@@ -3252,24 +3438,28 @@ export default function App() {
 
         {/* Delete Confirmation Modal */}
         {deleteCandidate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-xl bg-[#071801] border border-[#D8FF3D]/45 p-6 shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+            <div data-modal-root="delete-confirm" className="unr-modal-panel w-full max-w-sm p-6">
               <h3 className="text-base font-bold text-white mb-2">Hapus Game dari Library?</h3>
-              <p className="text-xs text-[#DCEBD2]/75 mb-5">
+              <p className="text-xs text-[#DCEBD2]/75 mb-5 leading-relaxed">
                 &ldquo;{deleteCandidate.name}&rdquo; akan dihapus dari daftar UNRENDERED LAUNCHER. File game asli di disk Anda tidak akan disentuh.
               </p>
               <div className="flex justify-end gap-2.5">
                 <button
+                  type="button"
+                  data-nav-item="true"
                   onClick={() => setDeleteCandidate(null)}
-                  className={`px-4 py-2 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-white/12 text-xs font-semibold text-white ${
+                  className={`gb-focus px-4 py-2 rounded-[10px] unr-modal-surface hover:border-white/25 text-xs font-semibold text-white transition ${
                     showFocusRings && deleteFocusIndex === 0 ? 'gp-focus' : ''
                   }`}
                 >
                   Batal
                 </button>
                 <button
+                  type="button"
+                  data-nav-item="true"
                   onClick={handleConfirmDelete}
-                  className={`px-4 py-2 rounded-lg bg-[#FF3B3B] hover:bg-[#DC2626] text-xs font-bold text-white ${
+                  className={`gb-focus px-4 py-2 rounded-[10px] bg-[#FF3B3B] hover:bg-[#DC2626] text-xs font-bold text-white transition ${
                     showFocusRings && deleteFocusIndex === 1 ? 'gp-focus' : ''
                   }`}
                 >
@@ -3283,84 +3473,88 @@ export default function App() {
         {/* Panduan Pintasan Keyboard & Controller (?) */}
         {shortcutsOpen && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-4"
             onClick={() => setShortcutsOpen(false)}
           >
             <div
+              data-modal-root="shortcuts"
+              role="dialog"
+              aria-modal="true"
               onClick={(e) => e.stopPropagation()}
-              className="unr-modal-panel w-full max-w-lg overflow-hidden p-5 space-y-4"
+              className="unr-modal-panel w-full max-w-lg overflow-hidden flex flex-col"
             >
-              <span className="unr-corner unr-corner--tl" />
-              <span className="unr-corner unr-corner--tr" />
-              <span className="unr-corner unr-corner--bl" />
-              <span className="unr-corner unr-corner--br" />
-
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="unr-modal-header px-5 py-3.5 flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="unr-tech text-sm text-white">PANDUAN PINTAS</h3>
+                  <h3 className="unr-tech text-xs text-white tracking-wider">PANDUAN PINTAS</h3>
                   <p className="text-[11px] text-[#DCEBD2]/65 mt-0.5">
-                    Cukup hafalkan 1 tombol utama (<code className="text-[#D8FF3D]">Ctrl+Shift+O</code>) saat bermain untuk akses AI, Peta, Audio &amp; Capture.
+                    Tekan <code className="text-[var(--theme-accent)] font-mono">Ctrl+Shift+O</code> saat bermain untuk akses cepat Game Bar.
                   </p>
                 </div>
                 <button
                   type="button"
+                  data-nav-item="true"
+                  autoFocus
                   onClick={() => setShortcutsOpen(false)}
-                  className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-[#D8FF3D] hover:bg-white/8"
+                  className="gb-focus w-8 h-8 rounded-lg flex items-center justify-center text-[#DCEBD2]/70 hover:text-[var(--theme-accent)] hover:bg-white/10 transition shrink-0"
                   aria-label="Tutup Panduan Pintas"
                 >
                   <CloseIcon className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="space-y-3 text-xs">
+              <div className="p-5 space-y-4 text-xs">
                 <div>
-                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">UTAMA</div>
+                  <div className="unr-kicker text-[7px] text-[var(--theme-accent)] mb-2">UTAMA</div>
                   <div className="grid grid-cols-1 gap-1.5">
                     {[
                       ['Ctrl+Shift+O', 'Buka Game Bar Overlay saat bermain'],
                       ['Ctrl+Shift+G', 'Buka / fokuskan Launcher & Mode Konsol'],
                       ['Ctrl+K', 'Cari Game Cepat'],
-                      ['Ctrl+\\', 'Buka / tutup Workbench AI & Peta'],
+                      ['Ctrl+\\', aiEnabled ? 'Buka / tutup Workbench AI & Peta' : 'Buka / tutup Panel Peta Interaktif'],
                     ].map(([keys, desc]) => (
-                      <div key={keys} className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                      <div key={keys} className="flex items-center justify-between px-3 py-2 rounded-[10px] unr-modal-surface">
                         <span className="text-[#DCEBD2]/85">{desc}</span>
-                        <kbd className="px-2 py-0.5 rounded bg-[#12340A] border border-[#D8FF3D]/45 font-mono text-[10px] text-[#D8FF3D] shrink-0">{keys}</kbd>
+                        <kbd className="px-2 py-0.5 rounded-md bg-white/8 border border-[rgba(var(--theme-accent-rgb),0.35)] font-mono text-[10px] text-[var(--theme-accent)] shrink-0">{keys}</kbd>
                       </div>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">IN-GAME CEPAT</div>
+                  <div className="unr-kicker text-[7px] text-[var(--theme-accent)] mb-2">IN-GAME CEPAT</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {[
-                      ['Ctrl+Shift+A', 'Tanya AI / Lihat Layar'],
-                      ['Ctrl+Shift+T', 'Terjemahkan Layar'],
-                      ['Ctrl+Shift+B', 'Baca Buku / Surat'],
+                      ...(aiEnabled
+                        ? [
+                            ['Ctrl+Shift+A', 'Tanya AI / Lihat Layar'],
+                            ['Ctrl+Shift+T', 'Terjemahkan Layar'],
+                            ['Ctrl+Shift+B', 'Baca Buku / Surat'],
+                          ]
+                        : []),
                       ['Ctrl+Shift+M', 'Peta Interaktif'],
                       ['Ctrl+Shift+S', 'Screenshot Cepat'],
                     ].map(([keys, desc]) => (
-                      <div key={keys} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
+                      <div key={keys} className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] unr-modal-surface">
                         <span className="text-[#DCEBD2]/80 truncate">{desc}</span>
-                        <kbd className="px-1.5 py-0.5 rounded bg-[#12340A] border border-white/15 font-mono text-[10px] text-white shrink-0">{keys}</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded-md bg-white/8 border border-white/15 font-mono text-[10px] text-white shrink-0">{keys}</kbd>
                       </div>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <div className="unr-kicker text-[7px] text-[#D8FF3D] mb-1.5">CONTROLLER</div>
+                  <div className="unr-kicker text-[7px] text-[var(--theme-accent)] mb-2">CONTROLLER</div>
                   <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
-                      <div className="font-bold text-[#D8FF3D]">Guide / Home</div>
+                    <div className="px-3 py-2 rounded-[10px] unr-modal-surface">
+                      <div className="font-bold text-[var(--theme-accent)]">Guide / Home</div>
                       <div className="text-[#DCEBD2]/70 mt-0.5">Game Bar / Konsol</div>
                     </div>
-                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
-                      <div className="font-bold text-[#D8FF3D]">LB / RB</div>
-                      <div className="text-[#DCEBD2]/70 mt-0.5">Pindah Kategori</div>
+                    <div className="px-3 py-2 rounded-[10px] unr-modal-surface">
+                      <div className="font-bold text-[var(--theme-accent)]">LB / RB</div>
+                      <div className="text-[#DCEBD2]/70 mt-0.5">Pindah Tab</div>
                     </div>
-                    <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/65 border border-white/10">
-                      <div className="font-bold text-[#D8FF3D]">Menu / Options</div>
+                    <div className="px-3 py-2 rounded-[10px] unr-modal-surface">
+                      <div className="font-bold text-[var(--theme-accent)]">Menu / Options</div>
                       <div className="text-[#DCEBD2]/70 mt-0.5">Control Center</div>
                     </div>
                   </div>
@@ -3380,7 +3574,13 @@ export default function App() {
             scanMinimized={scanOverlayMinimized}
             inputMode={inputMode}
             glyphFamily={glyphFamily}
-            contextTitle={selectedGame ? 'UNRENDERED // DETAIL' : 'UNRENDERED // LIBRARY'}
+            contextTitle={
+              selectedGame
+                ? 'UNRENDERED // DETAIL'
+                : activePage === 'downloads'
+                  ? 'UNRENDERED // DISCOVER'
+                  : 'UNRENDERED // LIBRARY'
+            }
             onOpenDownloads={() => {
               setSelectedGameId(null);
               setDownloadsTab('queue');

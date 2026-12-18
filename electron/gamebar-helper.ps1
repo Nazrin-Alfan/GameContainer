@@ -1,4 +1,4 @@
-param([int]$ParentPid = 0)
+param([int]$ParentPid = 0, [string]$CacheDir = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -235,6 +235,12 @@ public static class GameBarBridge {
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int dwProcessId);
@@ -559,12 +565,28 @@ public static class GameBarBridge {
 
             if (GetForegroundWindow() != target) {
                 IntPtr fgHwnd = GetForegroundWindow();
-                if (fgHwnd == IntPtr.Zero || !IsHungAppWindow(fgHwnd)) {
-                    keybd_event(0x12, 0, 1, UIntPtr.Zero);
-                    keybd_event(0x12, 0, 3, UIntPtr.Zero);
+                if (fgHwnd != IntPtr.Zero && !IsHungAppWindow(fgHwnd)) {
+                    uint fgPidTmp;
+                    uint targetPidTmp;
+                    uint fgTid = GetWindowThreadProcessId(fgHwnd, out fgPidTmp);
+                    uint targetTid = GetWindowThreadProcessId(target, out targetPidTmp);
+                    uint curTid = GetCurrentThreadId();
+                    bool attachedFg = false;
+                    bool attachedTarget = false;
+                    try {
+                        if (fgTid != 0 && fgTid != curTid) {
+                            attachedFg = AttachThreadInput(curTid, fgTid, true);
+                        }
+                        if (targetTid != 0 && targetTid != curTid && targetTid != fgTid) {
+                            attachedTarget = AttachThreadInput(curTid, targetTid, true);
+                        }
+                        BringWindowToTop(target);
+                        SetForegroundWindow(target);
+                    } finally {
+                        if (attachedTarget) AttachThreadInput(curTid, targetTid, false);
+                        if (attachedFg) AttachThreadInput(curTid, fgTid, false);
+                    }
                 }
-                BringWindowToTop(target);
-                SetForegroundWindow(target);
             }
 
             return GetForegroundWindow() == target;
@@ -1067,7 +1089,48 @@ public static class GameBarBridge {
 }
 "@
 
-Add-Type -TypeDefinition $nativeSource -ErrorAction Stop
+function Load-CachedNativeType([string]$Prefix, [string]$Source, [string]$CacheDir) {
+    try {
+        $dir = if ($CacheDir -and $CacheDir.Trim()) { $CacheDir.Trim() } else { Join-Path $env:LOCALAPPDATA 'game-container\ps-cache' }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($Source)
+            $hashBytes = $sha.ComputeHash($bytes)
+            $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant().Substring(0, 12)
+        } finally {
+            $sha.Dispose()
+        }
+
+        $dllPath = Join-Path $dir "$Prefix-$hashHex.dll"
+        if (-not (Test-Path -LiteralPath $dllPath)) {
+            if (-not (Test-Path -LiteralPath $dir)) {
+                New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            }
+            $tmpDll = Join-Path $dir "$Prefix-$hashHex.$PID.tmp.dll"
+            Add-Type -TypeDefinition $Source -OutputAssembly $tmpDll -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath $dllPath)) {
+                try {
+                    Move-Item -LiteralPath $tmpDll -Destination $dllPath -Force -ErrorAction Stop
+                } catch {
+                    if (Test-Path -LiteralPath $tmpDll) {
+                        $dllPath = $tmpDll
+                    }
+                }
+            } else {
+                Remove-Item -LiteralPath $tmpDll -Force -ErrorAction SilentlyContinue
+            }
+            Get-ChildItem -LiteralPath $dir -Filter "$Prefix-*.dll" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -ne $dllPath } |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+        }
+        Add-Type -Path $dllPath -ErrorAction Stop
+        return
+    } catch {
+        Add-Type -TypeDefinition $Source -ErrorAction Stop
+    }
+}
+
+Load-CachedNativeType 'gamebar-helper' $nativeSource $CacheDir
 
 $script:SmtcLoaded = $false
 try {
@@ -1202,17 +1265,19 @@ function Get-TopProcesses {
     return $list
 }
 
-function Get-PerfNative {
+function Get-PerfNative([bool]$skipGpuCounter = $false) {
     $power = [GameBarBridge]::GetPowerAndBattery()
     $dwm = [GameBarBridge]::GetDwmTiming()
     $gpuPct = $null
-    try {
-        $samples = Get-Counter '\GPU Engine(*engtype_3D)\Utilization Percentage' -ErrorAction Stop
-        if ($samples -and $samples.CounterSamples) {
-            $sum = ($samples.CounterSamples | Measure-Object -Property CookedValue -Sum).Sum
-            $gpuPct = [Math]::Max(0, [Math]::Min(100, [int][Math]::Round($sum)))
-        }
-    } catch {}
+    if (-not $skipGpuCounter) {
+        try {
+            $samples = Get-Counter '\GPU Engine(*engtype_3D)\Utilization Percentage' -ErrorAction Stop
+            if ($samples -and $samples.CounterSamples) {
+                $sum = ($samples.CounterSamples | Measure-Object -Property CookedValue -Sum).Sum
+                $gpuPct = [Math]::Max(0, [Math]::Min(100, [int][Math]::Round($sum)))
+            }
+        } catch {}
+    }
 
     return @{
         power = $power
@@ -1341,7 +1406,7 @@ while ($true) {
             }
             'media_state' { $data = Get-MediaState }
             'media_action' { $data = Invoke-MediaAction ([string]$a.action) }
-            'perf_native' { $data = Get-PerfNative }
+            'perf_native' { $data = Get-PerfNative ([bool]$a.skipGpuCounter) }
             'brightness_get' { $data = Get-Brightness }
             'brightness_set' { $data = Set-Brightness ([int]$a.level) }
             'processes_top' { $data = @(Get-TopProcesses) }

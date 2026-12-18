@@ -85,3 +85,20 @@ Pengambilan profil hardware Windows menghadapi 3 kendala OS klasik: batas WMI `W
 2. **Heuristik Anti-Stub Scanner (`electron/scanner.js`):** Pada repositori atau instalasi game yang memiliki duplikat `.exe` stub di luar folder DLL (menyebabkan error `Unable to load library steam_api64.dll`), fungsi `pickBestExeCandidate` menyertakan sinyal `hasSiblingDlls(path.dirname(exePath))` sebagai penentu prioritas setelah `*-Win64-Shipping.exe`.
 3. **YouTube `Referer` Header Injection (`electron/main.js`):** Menyetel header `Referer: https://www.youtube-nocookie.com/` via `session.defaultSession.webRequest.onBeforeSendHeaders` untuk semua host `youtube.com` / `youtube-nocookie.com` ketika asal permintaan berupa `file://` atau `localhost`, mencegah Error 153 di build rilis Electron.
 4. **ASAR-Safe PowerShell Script:** `package.json` mencantumkan `"asarUnpack": ["electron/gamepad-home-watcher.ps1"]` dan `gamepadWatcher.js` mengganti `app.asar` menjadi `app.asar.unpacked` saat membangun argumen `-File` untuk `powershell.exe`.
+
+---
+
+## 7. Decomp & Recomp Hub, ROM Verifier, Mod Manager & Runtime Auto-Fixer
+
+1. **Hybrid Catalog & GitHub Actions (`electron/decompCatalog.js`, `scripts/build-decomp-catalog.mjs`, `.github/workflows/update-decomp-catalog.yml`):**
+   - Pipeline harian di GitHub Actions menarik direktori komunitas terbuka (*PortsDR*, *PSXRecomp*, *RecompHaven*) dengan parser aman tanpa `eval`/`vm` (`jsObjectLiteralToJson`) lalu menerbitkan JSON terdeduplikasi ke branch `catalog`.
+   - Launcher memakai cache TTL 24 jam (`decomp-catalog-cache.json`), menarik feed GitHub secara instan, dan otomatis melakukan *fallback* ke sumber komunitas langsung maupun cache *stale* saat offline.
+2. **Dual-Mode Setup Planner (`electron/forgeClient.js`, `electron/decompPlanner.js`):**
+   - `parseForgeUrl` membatasi domain forge ke HTTPS publik (anti-SSRF/IP privat) dan `pickBestWindowsAsset` menilai aset Windows secara deterministik.
+   - `buildHeuristicPlan` selalu tersedia tanpa API key AI, sementara `analyzeDecompRepo` dapat memanggil `aiClient.js` lalu memvalidasi hasilnya lewat `validateSetupPlan` (menghapus `..` traversal dan membatasi URL unduhan hanya ke aset rilis resmi repo).
+3. **Zip-Slip Safe Setup & 2-Version Rollback (`electron/decompSetup.js`):**
+   - Menggunakan `7zip-bin` (di-unpack via `asarUnpack`) untuk mengekstrak `.zip`/`.7z`/`.rar` ke folder staging, memvalidasi seluruh path hasil ekstrak (`isPathInsideDir`), memverifikasi SHA-256 opsional, menyalin ROM beserta file `.bin` pendamping `.cue` (tanpa memindahkan koleksi asli user), serta mengarsipkan hingga 2 versi port lama di `Versions/` agar *rollback* aman tanpa menyentuh save/ROM/mod.
+4. **ROM Header Verifier & Incremental Indexer (`electron/romVerifier.js`, `electron/romIndex.js`):**
+   - Membaca byte header biner secara langsung untuk N64 (deteksi & byte-swap `.z64`/`.v64`/`.n64`), GBA (termasuk checksum komplemen), NDS, NES, GameCube/Wii, dan serial disc PS1; melewati file yang tidak berubah (`size` + `mtimeMs`) pada pemindaian ulang.
+5. **Mod Conflict Detector & Windows Runtime Scanner (`electron/modManager.js`, `electron/winRuntimes.js`, `electron/portSaves.js`):**
+   - Mendeteksi bentrok internal antar arsip mod via `7za l -slt`, menyelesaikan dependensi Thunderstore dengan *visited-set cycle guard*, memindai import DLL (`vcruntime140`, `d3dx9_*`, `.runtimeconfig.json` .NET 8) sambil mengabaikan DLL yang dibundel lokal di folder game, dan terintegrasi langsung ke `crashDoctor.js`.

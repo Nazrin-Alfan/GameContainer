@@ -31,19 +31,55 @@ import { useGamepad } from '../hooks/useGamepad.js';
 import { findNextSpatialTarget } from '../hooks/useSpatialNav.js';
 import logoUnrendered from '../assets/unrendered/logo/logo-unrendered.png';
 
-const TABS = [
-  { id: 'home', label: 'Beranda', shortLabel: 'BERANDA', Icon: HomeIcon },
-  { id: 'audio', label: 'Audio', shortLabel: 'AUDIO', Icon: SlidersIcon },
-  { id: 'capture', label: 'Capture', shortLabel: 'CAPTURE', Icon: VideoIcon },
-  { id: 'perf', label: 'Performa', shortLabel: 'PERF', Icon: CpuIcon },
-  { id: 'system', label: 'Sistem', shortLabel: 'SISTEM', Icon: SettingsIcon },
-  { id: 'ai', label: 'AI Copilot', shortLabel: 'AI', Icon: SparklesIcon },
-  { id: 'map', label: 'Peta', shortLabel: 'PETA', Icon: MapIcon },
-  { id: 'notes', label: 'Catatan', shortLabel: 'CATATAN', Icon: NoteIcon },
+const TOP_TABS = [
+  { id: 'actions', label: 'Aksi', Icon: GamepadIcon },
+  { id: 'ai', label: 'AI', Icon: SparklesIcon },
+  { id: 'map', label: 'Peta', Icon: MapIcon },
+  { id: 'system', label: 'Sistem', Icon: SlidersIcon },
 ];
 
-const FOCUS_RING =
-  'focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#071801] focus:shadow-[0_0_0_4.5px_#D8FF3D,0_0_18px_rgba(216,255,61,0.48)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#071801]';
+const SYSTEM_SUBTABS = [
+  { id: 'perf', label: 'Performa' },
+  { id: 'audio', label: 'Mixer' },
+  { id: 'gallery', label: 'Galeri' },
+  { id: 'windows', label: 'Windows' },
+];
+
+const HUD_DEFAULT_COORDS = {
+  performance: { x: 16, y: 16 },
+  clock: { x: 16, y: 128 },
+  media: { x: 16, y: 196 },
+  notes: { x: 16, y: 276 },
+  status: { x: 960, y: 16 },
+  waypoint: { x: 920, y: 64 },
+  minimap: { x: 900, y: 360 },
+};
+
+const BREAK_OPTIONS = [
+  { value: 0, label: 'Nonaktif' },
+  { value: 30, label: 'Tiap 30 mnt' },
+  { value: 45, label: 'Tiap 45 mnt' },
+  { value: 60, label: 'Tiap 60 mnt' },
+  { value: 90, label: 'Tiap 90 mnt' },
+];
+
+const REPLAY_DURATIONS = [
+  { value: 30, label: '30 dtk' },
+  { value: 60, label: '60 dtk' },
+  { value: 120, label: '120 dtk' },
+];
+
+function resolveInitialRoute(rawTab = 'home') {
+  const key = String(rawTab || '').toLowerCase();
+  if (key === 'ai') return { tab: 'ai', aiSub: 'chat', sysSub: 'perf' };
+  if (key === 'notes') return { tab: 'ai', aiSub: 'notes', sysSub: 'perf' };
+  if (key === 'map') return { tab: 'map', aiSub: 'chat', sysSub: 'perf' };
+  if (key === 'perf') return { tab: 'system', aiSub: 'chat', sysSub: 'perf' };
+  if (key === 'audio') return { tab: 'system', aiSub: 'chat', sysSub: 'audio' };
+  if (key === 'capture') return { tab: 'system', aiSub: 'chat', sysSub: 'gallery' };
+  if (key === 'system') return { tab: 'system', aiSub: 'chat', sysSub: 'windows' };
+  return { tab: 'actions', aiSub: 'chat', sysSub: 'perf' };
+}
 
 function formatDurationClock(totalSec = 0) {
   const s = Math.max(0, Math.floor(totalSec));
@@ -87,13 +123,13 @@ function pickSupportedRecorderMime() {
   return candidates.find((m) => window.MediaRecorder.isTypeSupported(m)) || '';
 }
 
-function Sparkline({ values = [], color = '#D8FF3D', max = 100 }) {
+function Sparkline({ values = [], color = 'var(--theme-accent, #D8FF3D)', max = 100 }) {
   const clean = values.slice(-24);
   if (clean.length < 2) {
-    return <div className="h-7 flex items-center text-[10px] text-[#64748B]">Mengumpulkan...</div>;
+    return <div className="h-6 flex items-center text-[10px] text-[#DCEBD2]/55">Mengumpulkan...</div>;
   }
   const w = 150;
-  const h = 28;
+  const h = 24;
   const pts = clean
     .map((v, i) => {
       const x = (i / Math.max(1, clean.length - 1)) * w;
@@ -103,7 +139,7 @@ function Sparkline({ values = [], color = '#D8FF3D', max = 100 }) {
     })
     .join(' ');
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-7 overflow-visible" aria-hidden="true">
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-6 overflow-visible" aria-hidden="true">
       <polyline fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={pts} />
     </svg>
   );
@@ -127,21 +163,40 @@ function nudgeRangeInput(el, delta) {
   el.dispatchEvent(new window.Event('change', { bubbles: true }));
 }
 
-function cycleSelectInput(el, delta) {
-  const options = Array.from(el.options || []);
-  if (options.length === 0) return;
-  const curIdx = el.selectedIndex >= 0 ? el.selectedIndex : 0;
-  const nextIdx = (curIdx + delta + options.length) % options.length;
-  const nextVal = options[nextIdx].value;
-  const descriptor = window.HTMLSelectElement?.prototype
-    ? Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')
-    : null;
-  if (descriptor?.set) {
-    descriptor.set.call(el, nextVal);
-  } else {
-    el.value = nextVal;
-  }
-  el.dispatchEvent(new window.Event('change', { bubbles: true }));
+function CycleButton({ label, valueLabel, onCycle, disabled = false, className = '' }) {
+  const btnRef = useRef(null);
+  const cycleRef = useRef(onCycle);
+  cycleRef.current = onCycle;
+
+  useEffect(() => {
+    const el = btnRef.current;
+    if (!el) return undefined;
+    const onCycleEvt = (e) => {
+      if (disabled) return;
+      const dir = Number(e?.detail?.dir) || 1;
+      cycleRef.current?.(dir);
+    };
+    el.addEventListener('gb-cycle', onCycleEvt);
+    return () => el.removeEventListener('gb-cycle', onCycleEvt);
+  }, [disabled]);
+
+  return (
+    <button
+      ref={btnRef}
+      type="button"
+      data-cycle-control="true"
+      disabled={disabled}
+      onClick={() => !disabled && onCycle?.(1)}
+      className={`gb-focus w-full h-11 px-3 rounded-[10px] bg-[#041000]/75 hover:border-[#D8FF3D]/60 border border-white/12 flex items-center justify-between gap-2 text-xs transition disabled:opacity-45 ${className}`}
+    >
+      {label ? <span className="text-[#DCEBD2]/75 font-semibold shrink-0">{label}</span> : null}
+      <span className={`inline-flex items-center gap-1.5 min-w-0 font-bold text-white ${label ? 'ml-auto' : 'mx-auto'}`}>
+        <span className="text-[#D8FF3D] text-[10px]">◀</span>
+        <span className="truncate">{valueLabel}</span>
+        <span className="text-[#D8FF3D] text-[10px]">▶</span>
+      </span>
+    </button>
+  );
 }
 
 export function GameBarOverlay() {
@@ -154,8 +209,20 @@ export function GameBarOverlay() {
     capture: null,
     settings: {},
   });
-  const [activeTab, setActiveTab] = useState('home');
-  const [focusZone, setFocusZone] = useState('rail'); // 'rail' | 'content'
+  const [activeTab, setActiveTab] = useState('actions'); // 'actions' | 'ai' | 'map' | 'system'
+  const [expanded, setExpanded] = useState(false);
+  const [aiSub, setAiSub] = useState('chat'); // 'chat' | 'notes'
+  const aiEnabled = Boolean(state.settings?.aiEnabled);
+  useEffect(() => {
+    if (!aiEnabled) {
+      setAiSub('notes');
+    }
+  }, [aiEnabled]);
+  const [sysSub, setSysSub] = useState('perf'); // 'perf' | 'audio' | 'gallery' | 'windows'
+  const [hudAccordionOpen, setHudAccordionOpen] = useState(false);
+  const [quickLaunchOpen, setQuickLaunchOpen] = useState(false);
+  const [confirmCloseArmed, setConfirmCloseArmed] = useState(false);
+
   const [clockText, setClockText] = useState(() =>
     new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
   );
@@ -198,7 +265,7 @@ export function GameBarOverlay() {
   const [replayArmed, setReplayArmed] = useState(false);
   const [replayBusy, setReplayBusy] = useState(false);
 
-  // Notes & Timer
+  // Notes & AI State
   const [notes, setNotes] = useState({ text: '', checklist: [] });
   const [newCheckText, setNewCheckText] = useState('');
   const [sessionSec, setSessionSec] = useState(0);
@@ -212,14 +279,13 @@ export function GameBarOverlay() {
 
   const bladeRef = useRef(null);
   const contentRef = useRef(null);
-  const railBtnRefs = useRef({});
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
+  const tabBtnRefs = useRef({});
   const recorderRef = useRef(null);
   const replaySlotsRef = useRef([]);
   const replayCycleTimerRef = useRef(null);
   const replayStreamRef = useRef(null);
   const lastBreakNotifiedRef = useRef(0);
+  const confirmCloseTimerRef = useRef(null);
 
   const showBarToast = useCallback((title, message, ok = true) => {
     setToast({ title, message, ok, id: Date.now() });
@@ -227,45 +293,50 @@ export function GameBarOverlay() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), 3400);
+    const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => () => {
+    if (confirmCloseTimerRef.current) clearTimeout(confirmCloseTimerRef.current);
+  }, []);
 
   // Initial state & subscriptions
   useEffect(() => {
     let alive = true;
+    const applyRoute = (initialTab, isAiEnabled = false) => {
+      const route = resolveInitialRoute(initialTab);
+      setActiveTab(route.tab);
+      setAiSub(isAiEnabled ? route.aiSub : 'notes');
+      setSysSub(route.sysSub);
+    };
+
     window.api.gameBarGetState().then((st) => {
       if (!alive || !st) return;
       setState(st);
-      if (st.initialTab && TABS.some((t) => t.id === st.initialTab)) {
-        setActiveTab(st.initialTab);
-      }
-      if (st.capture?.base64) {
-        setAiCapture(st.capture);
-      }
-      if (st.initialPrompt) {
-        setAiPrompt(st.initialPrompt);
-      }
-      if (st.documentMode) {
-        setAiDocumentMode(st.documentMode);
-      }
+      if (st.initialTab) applyRoute(st.initialTab, Boolean(st.settings?.aiEnabled));
+      const autoExpand = Boolean(
+        st.capture?.base64 || st.initialPrompt || st.initialTab === 'map' || st.initialTab === 'ai'
+      );
+      setExpanded(autoExpand);
+      if (st.capture?.base64) setAiCapture(st.capture);
+      if (st.initialPrompt) setAiPrompt(st.initialPrompt);
+      if (st.documentMode) setAiDocumentMode(st.documentMode);
     });
 
     const unsubState = window.api.onGameBarStateChanged((st) => {
       if (!st) return;
       setState(st);
-      if (st.open && st.initialTab && TABS.some((t) => t.id === st.initialTab)) {
-        setActiveTab(st.initialTab);
+      if (st.open && st.initialTab) applyRoute(st.initialTab, Boolean(st.settings?.aiEnabled));
+      if (st.open) {
+        const autoExpand = Boolean(
+          st.capture?.base64 || st.initialPrompt || st.initialTab === 'map' || st.initialTab === 'ai'
+        );
+        setExpanded(autoExpand);
       }
-      if (st.capture?.base64) {
-        setAiCapture(st.capture);
-      }
-      if (st.initialPrompt) {
-        setAiPrompt(st.initialPrompt);
-      }
-      if (st.documentMode) {
-        setAiDocumentMode(st.documentMode);
-      }
+      if (st.capture?.base64) setAiCapture(st.capture);
+      if (st.initialPrompt) setAiPrompt(st.initialPrompt);
+      if (st.documentMode) setAiDocumentMode(st.documentMode);
     });
 
     const unsubToast = window.api.onGameBarToast((t) => {
@@ -278,69 +349,80 @@ export function GameBarOverlay() {
       }
     });
 
-    const clockTimer = setInterval(() => {
-      setClockText(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
-    }, 10000);
-
     return () => {
       alive = false;
       unsubState?.();
       unsubToast?.();
       unsubLib?.();
-      clearInterval(clockTimer);
     };
   }, [showBarToast]);
 
-  const focusRailTab = useCallback((tabId) => {
-    const targetId = tabId || activeTabRef.current;
-    requestAnimationFrame(() => {
-      railBtnRefs.current[targetId]?.focus({ preventScroll: true });
-    });
-  }, []);
+  useEffect(() => {
+    if (!state.open) return undefined;
+    setClockText(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+    const clockTimer = setInterval(() => {
+      setClockText(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+    }, 10000);
+    return () => clearInterval(clockTimer);
+  }, [state.open]);
+
+  // Dynamic responsive width + 2-stage compact/expanded height
+  useEffect(() => {
+    if (!state.open) return;
+    const width = !expanded
+      ? 464
+      : previewItem || activeTab === 'map'
+        ? 764
+        : activeTab === 'ai'
+          ? 540
+          : 464;
+    const height = !expanded
+      ? 118
+      : previewItem || activeTab === 'map'
+        ? 760
+        : activeTab === 'ai'
+          ? 740
+          : 660;
+    if (window.api.gameBarSetBounds) {
+      window.api.gameBarSetBounds({ width, height });
+    } else {
+      window.api.gameBarSetWidth?.(width);
+    }
+  }, [state.open, expanded, activeTab, previewItem]);
 
   const focusFirstContentControl = useCallback(() => {
     requestAnimationFrame(() => {
       const root = contentRef.current;
       if (!root) return;
-      const first = Array.from(
-        root.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
-      ).find((el) => el.offsetParent !== null);
+      const first =
+        root.querySelector('[data-gb-primary="true"]:not(:disabled)') ||
+        Array.from(
+          root.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+        ).find((el) => el.offsetParent !== null);
       first?.focus({ preventScroll: true });
       first?.scrollIntoView?.({ block: 'nearest' });
     });
   }, []);
 
-  // Reset to page-selection rail whenever Game Bar opens
+  // Direct Controller Focus: in compact mode focus active tab; once expanded focus primary control
   useEffect(() => {
-    if (!state.open) return undefined;
-    setFocusZone('rail');
-    focusRailTab(activeTabRef.current);
-    return undefined;
-  }, [state.open, focusRailTab]);
-
-  // Keep DOM focus aligned with active zone when switching via gamepad or clicks
-  useEffect(() => {
-    if (!state.open) return undefined;
-    if (focusZone === 'rail') {
-      focusRailTab(activeTab);
+    if (!state.open) return;
+    setConfirmCloseArmed(false);
+    if (!expanded) {
+      requestAnimationFrame(() => {
+        tabBtnRefs.current[activeTab]?.focus({ preventScroll: true });
+      });
     } else {
-      const root = contentRef.current;
-      if (root && !root.contains(document.activeElement)) {
-        focusFirstContentControl();
-      }
+      focusFirstContentControl();
     }
-    return undefined;
-  }, [focusZone, activeTab, state.open, focusRailTab, focusFirstContentControl]);
+  }, [state.open, expanded, activeTab, aiSub, sysSub, focusFirstContentControl]);
 
   // Session stopwatch & break reminder
   useEffect(() => {
     const startedAt = state.activeGame?.startedAt || null;
-    const updateElapsed = () => {
-      if (startedAt) {
-        setSessionSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
-      }
-    };
-    updateElapsed();
+    if (startedAt) {
+      setSessionSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }
     const timer = setInterval(() => {
       if (startedAt) {
         const secs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
@@ -352,7 +434,7 @@ export function GameBarOverlay() {
             lastBreakNotifiedRef.current = bucket;
             showBarToast(
               'Pengingat Istirahat',
-              `Anda sudah bermain ${bucket * breakMin} menit. Istirahatkan mata sejenak.`,
+              `Sudah ${bucket * breakMin} menit bermain. Istirahatkan mata sejenak.`,
               true
             );
           }
@@ -375,7 +457,6 @@ export function GameBarOverlay() {
     });
   }, [isRecording, recSeconds, replayArmed, state.settings?.replayDurationSec, audioState.input?.muted]);
 
-  // Recording elapsed timer
   useEffect(() => {
     if (!isRecording) return undefined;
     const t = setInterval(() => setRecSeconds((s) => s + 1), 1000);
@@ -441,15 +522,13 @@ export function GameBarOverlay() {
     };
   }, [state.open, refreshAudio, refreshMedia]);
 
-  // Refresh live progress readout when Game Bar opens & active game has Baca State ON
+  // Live game state reader progress & readout
   useEffect(() => {
     const unsub = window.api.onStateAnalysisProgress((ev) => {
       if (!ev || ev.gameId !== state.activeGame?.id) return;
       if (ev.stage === 'done') {
         setStateAnalysisMsg('');
-        if (ev.ok && ev.state) {
-          setLiveGameState(ev.state);
-        }
+        if (ev.ok && ev.state) setLiveGameState(ev.state);
       } else if (ev.stage === 'error') {
         setStateAnalysisMsg('');
       } else {
@@ -481,16 +560,16 @@ export function GameBarOverlay() {
     };
   }, [state.open, state.activeGame?.id, state.activeGame?.liveStateReaderEnabled, state.activeGame?.safetyVerdict]);
 
-  // Tab-specific fetches
+  // Sub-tab data fetches
   useEffect(() => {
-    if (!state.open) return;
-    if (activeTab === 'audio') refreshAudio();
-    else if (activeTab === 'capture') refreshCaptures();
-    else if (activeTab === 'perf') refreshProcesses();
-    else if (activeTab === 'system') refreshSystem();
-  }, [state.open, activeTab, refreshAudio, refreshCaptures, refreshProcesses, refreshSystem]);
+    if (!state.open || activeTab !== 'system') return;
+    if (sysSub === 'audio') refreshAudio();
+    else if (sysSub === 'gallery') refreshCaptures();
+    else if (sysSub === 'perf') refreshProcesses();
+    else if (sysSub === 'windows') refreshSystem();
+  }, [state.open, activeTab, sysSub, refreshAudio, refreshCaptures, refreshProcesses, refreshSystem]);
 
-  // Load notes for focused game
+  // Load notes & lore archive for active game
   const notesKey = state.activeGame?.id || 'global';
   useEffect(() => {
     let alive = true;
@@ -502,15 +581,11 @@ export function GameBarOverlay() {
     });
     const unsubNotes = window.api.onNotesUpdated?.((payload) => {
       if (!alive || !payload?.notes) return;
-      if (payload.gameId === notesKey) {
-        setNotes(payload.notes);
-      }
+      if (payload.gameId === notesKey) setNotes(payload.notes);
     });
     const unsubLore = window.api.onLoreArchiveUpdated?.((payload) => {
       if (!alive || !Array.isArray(payload?.entries)) return;
-      if (payload.gameId === notesKey) {
-        setLoreEntries(payload.entries);
-      }
+      if (payload.gameId === notesKey) setLoreEntries(payload.entries);
     });
     return () => {
       alive = false;
@@ -572,7 +647,7 @@ export function GameBarOverlay() {
         micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         extraStreams.push(micStream);
       } catch {
-        // ignore mic denial cleanly
+        // Ignore mic denial gracefully
       }
     }
 
@@ -612,7 +687,7 @@ export function GameBarOverlay() {
     return { stream: finalStream, cleanup };
   }, []);
 
-  // --- Screen Recorder (3B) ---
+  // --- Screen Recorder ---
   const handleStartRecording = async () => {
     if (isRecording) return;
     try {
@@ -677,7 +752,7 @@ export function GameBarOverlay() {
     }
   };
 
-  // --- Instant Replay (3C) ---
+  // --- Instant Replay ---
   const stopReplayEngine = useCallback(() => {
     if (replayCycleTimerRef.current) {
       clearInterval(replayCycleTimerRef.current);
@@ -818,10 +893,46 @@ export function GameBarOverlay() {
 
   useEffect(() => () => stopReplayEngine(), [stopReplayEngine]);
 
-  // 2-level console navigation:
-  // Level 1 ('rail'): LB/RB switch pages only (no D-pad page switching), A enters menu, B closes Game Bar
-  // Level 2 ('content'): D-Pad navigates inside active page controls, A activates, B returns to rail
-  const { inputMode } = useGamepad(
+  const handleInstantScreenshot = useCallback(async () => {
+    const targetName = state.activeGame?.name || 'Desktop';
+    const res = await window.api.captureTakeScreenshot({ gameName: targetName });
+    if (res?.ok !== false) {
+      showBarToast('Screenshot Disimpan', targetName, true);
+      refreshCaptures();
+    } else {
+      showBarToast('Screenshot Gagal', res?.error || 'Gagal mengambil gambar.', false);
+    }
+  }, [state.activeGame?.name, showBarToast, refreshCaptures]);
+
+  const handleToggleMic = useCallback(async () => {
+    const nextMuted = !audioState.input?.muted;
+    const res = await window.api.gameBarSetMicAudio({ muted: nextMuted });
+    if (res?.ok) {
+      setAudioState(res);
+      showBarToast(nextMuted ? 'Mikrofon Dibisukan' : 'Mikrofon Aktif', '', true);
+    }
+  }, [audioState.input?.muted, showBarToast]);
+
+  const handleForceCloseStep = useCallback(async () => {
+    if (!state.activeGame) return;
+    if (!confirmCloseArmed) {
+      setConfirmCloseArmed(true);
+      if (confirmCloseTimerRef.current) clearTimeout(confirmCloseTimerRef.current);
+      confirmCloseTimerRef.current = setTimeout(() => setConfirmCloseArmed(false), 3500);
+      return;
+    }
+    setConfirmCloseArmed(false);
+    if (confirmCloseTimerRef.current) clearTimeout(confirmCloseTimerRef.current);
+    const res = await window.api.gameBarForceCloseGame(state.activeGame.id);
+    showBarToast(
+      res?.ok ? 'Game Ditutup' : 'Gagal Menutup',
+      res?.message || res?.error || '',
+      Boolean(res?.ok)
+    );
+  }, [state.activeGame, confirmCloseArmed, showBarToast]);
+
+  // Direct Controller-First Navigation (No 2-Level Rail Trap)
+  const { inputMode, glyphFamily } = useGamepad(
     (action) => {
       if (!state.open) return;
       const activeEl = document.activeElement;
@@ -836,12 +947,16 @@ export function GameBarOverlay() {
           setPreviewItem(null);
           return;
         }
+        if (readerLoreEntry) {
+          setReaderLoreEntry(null);
+          return;
+        }
         if (isTextTyping) {
           activeEl.blur();
           return;
         }
-        if (focusZone === 'content') {
-          setFocusZone('rail');
+        if (expanded) {
+          setExpanded(false);
           return;
         }
         window.api.gameBarClose();
@@ -851,48 +966,61 @@ export function GameBarOverlay() {
       if (isTextTyping) return;
 
       if (action === 'prevTab' || action === 'nextTab') {
-        const curIdx = TABS.findIndex((t) => t.id === activeTab);
+        const curIdx = TOP_TABS.findIndex((t) => t.id === activeTab);
         const delta = action === 'nextTab' ? 1 : -1;
-        const nextIdx = (curIdx + delta + TABS.length) % TABS.length;
-        const nextId = TABS[nextIdx].id;
-        setActiveTab(nextId);
-        setFocusZone('rail');
-        focusRailTab(nextId);
+        const nextIdx = (curIdx + delta + TOP_TABS.length) % TOP_TABS.length;
+        setActiveTab(TOP_TABS[nextIdx].id);
         return;
       }
 
-      if (focusZone === 'rail') {
-        if (action === 'up' || action === 'down') {
-          const curIdx = TABS.findIndex((t) => t.id === activeTab);
-          const delta = action === 'down' ? 1 : -1;
-          const nextIdx = (curIdx + delta + TABS.length) % TABS.length;
-          const nextId = TABS[nextIdx].id;
-          setActiveTab(nextId);
-          focusRailTab(nextId);
+      if (action === 'quickPlay') {
+        handleInstantScreenshot();
+        return;
+      }
+
+      if (action === 'secondary') {
+        handleToggleMic();
+        return;
+      }
+
+      if (action === 'toggleBigPicture') {
+        window.api.gameBarOpenMainLauncher({ enterBigPicture: true });
+        return;
+      }
+
+      if (!expanded) {
+        if (action === 'left' || action === 'right') {
+          const curIdx = TOP_TABS.findIndex((t) => t.id === activeTab);
+          const delta = action === 'right' ? 1 : -1;
+          const nextIdx = (curIdx + delta + TOP_TABS.length) % TOP_TABS.length;
+          setActiveTab(TOP_TABS[nextIdx].id);
           return;
         }
-        if (action === 'right' || action === 'confirm') {
-          setFocusZone('content');
-          focusFirstContentControl();
+        if (action === 'down' || action === 'confirm') {
+          setExpanded(true);
         }
         return;
       }
 
-      // focusZone === 'content'
       if (tag === 'INPUT' && inputType === 'range' && (action === 'left' || action === 'right')) {
         nudgeRangeInput(activeEl, action === 'right' ? 5 : -5);
         return;
       }
 
-      if (tag === 'SELECT' && (action === 'left' || action === 'right')) {
-        cycleSelectInput(activeEl, action === 'right' ? 1 : -1);
+      if (
+        activeEl?.dataset?.cycleControl === 'true' &&
+        (action === 'left' || action === 'right')
+      ) {
+        activeEl.dispatchEvent(
+          new window.CustomEvent('gb-cycle', { detail: { dir: action === 'right' ? 1 : -1 } })
+        );
         return;
       }
 
       if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
         const root = contentRef.current;
         if (!root) return;
-        const selector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+        const selector = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled)';
         const spatialTarget = findNextSpatialTarget(
           root,
           root.contains(activeEl) ? activeEl : null,
@@ -902,11 +1030,6 @@ export function GameBarOverlay() {
         if (spatialTarget) {
           spatialTarget.focus();
           spatialTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-          return;
-        }
-        if (action === 'left') {
-          setFocusZone('rail');
-          focusRailTab(activeTab);
           return;
         }
         const focusables = Array.from(root.querySelectorAll(selector)).filter((el) => el.offsetParent !== null);
@@ -926,10 +1049,6 @@ export function GameBarOverlay() {
           focusFirstContentControl();
           return;
         }
-        if (tag === 'SELECT') {
-          cycleSelectInput(activeEl, 1);
-          return;
-        }
         if (tag === 'BUTTON' || (tag === 'INPUT' && inputType === 'checkbox')) {
           activeEl.click();
         }
@@ -938,7 +1057,13 @@ export function GameBarOverlay() {
     { suspended: !state.open, hapticsEnabled: state.settings?.gamepadHaptics !== false }
   );
 
+  const isPlayStation = glyphFamily === 'playstation';
+  const glyph = isPlayStation
+    ? { lb: 'L1', rb: 'R1', a: '✕', b: '○', x: '□', y: '△' }
+    : { lb: 'LB', rb: 'RB', a: 'A', b: 'B', x: 'X', y: 'Y' };
+
   const pinned = state.settings?.gameBarPinnedWidgets || {};
+  const pinnedCount = Object.values(pinned).filter(Boolean).length;
   const togglePin = async (key) => {
     const nextPins = { ...pinned, [key]: !pinned[key] };
     const updated = await window.api.gameBarUpdateHudConfig({ gameBarPinnedWidgets: nextPins });
@@ -954,562 +1079,402 @@ export function GameBarOverlay() {
   }, [state.games, state.runningGames]);
 
   const battPct = perf?.power?.hasBattery ? perf.power.batteryPercent : -1;
-  const padBatt = perf?.power?.controllerBattery || 'none';
-  const currentTabMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
+  const hudLayout = state.settings?.gameBarHudLayout || {};
+  const anyHudUnlocked = Object.values(hudLayout).some((entry) => entry && entry.locked === false);
+  const breakLabel =
+    BREAK_OPTIONS.find((b) => b.value === Number(state.settings?.breakReminderMinutes || 0))?.label ||
+    'Nonaktif';
+  const replayDurLabel = `${Number(state.settings?.replayDurationSec || 30)} dtk`;
+
+  const cycleOutputDevice = async (dir) => {
+    const list = audioState.output?.devices || [];
+    if (list.length <= 1) return;
+    const cur = list.findIndex((d) => d.id === audioState.output?.defaultId);
+    const next = list[(cur + dir + list.length) % list.length];
+    if (next) {
+      const res = await window.api.gameBarSetDefaultAudioDevice(next.id);
+      if (res?.ok) refreshAudio();
+    }
+  };
+
+  const cycleInputDevice = async (dir) => {
+    const list = audioState.input?.devices || [];
+    if (list.length <= 1) return;
+    const cur = list.findIndex((d) => d.id === audioState.input?.defaultId);
+    const next = list[(cur + dir + list.length) % list.length];
+    if (next) {
+      const res = await window.api.gameBarSetDefaultAudioDevice(next.id);
+      if (res?.ok) refreshAudio();
+    }
+  };
+
+  const outputDeviceName =
+    (audioState.output?.devices || []).find((d) => d.id === audioState.output?.defaultId)?.name ||
+    (audioState.output?.devices?.[0]?.name || 'Default Audio');
+  const inputDeviceName =
+    (audioState.input?.devices || []).find((d) => d.id === audioState.input?.defaultId)?.name ||
+    (audioState.input?.devices?.[0]?.name || 'Default Mikrofon');
+
+  const safetyVerdict = state.activeGame?.safetyVerdict;
+  const liveStateBlocked = safetyVerdict ? !safetyVerdict.allowed : false;
+  const liveStateEnabled = Boolean(state.activeGame && !liveStateBlocked && state.activeGame.liveStateReaderEnabled);
+
+  const toggleLiveStateReader = async () => {
+    if (!state.activeGame || liveStateBlocked) return;
+    const nextEnabled = !state.activeGame.liveStateReaderEnabled;
+    const res = await window.api.setLiveStateReader({
+      gameId: state.activeGame.id,
+      enabled: nextEnabled,
+    });
+    if (!res?.ok) {
+      showBarToast('Terkunci', res?.error || 'Tidak diizinkan untuk game ini.', false);
+    } else if (nextEnabled && res?.needsAiAnalysis) {
+      showBarToast('Menganalisa State', 'AI memindai save game ini...', true);
+      window.api
+        .analyzeGameState(state.activeGame.id)
+        .then((aRes) => {
+          if (aRes?.ok && aRes.state) {
+            setLiveGameState(aRes.state);
+            showBarToast('Baca State Siap', aRes.state.summaryLine, true);
+          } else if (aRes?.error) {
+            showBarToast('Info Baca State', aRes.error, false);
+          }
+        })
+        .catch(() => {});
+    } else {
+      const warn = res?.verdict?.warnings?.[0];
+      showBarToast(
+        nextEnabled ? 'Baca State Aktif' : 'Baca State Nonaktif',
+        warn || (nextEnabled ? res?.initialState?.summaryLine || 'Aktif untuk game offline.' : 'Dimatikan.'),
+        true
+      );
+    }
+  };
 
   return (
     <div
       data-input-mode={inputMode}
       data-theme={state.settings?.themePreset || 'unrendered'}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !previewItem) {
-          window.api.gameBarClose();
-        }
-      }}
-      className="w-screen h-screen bg-black/24 flex justify-end items-stretch p-3 select-none overflow-hidden text-[#DCEBD2]"
+      className="w-screen h-screen bg-transparent flex items-stretch p-0 select-none overflow-hidden text-[#DCEBD2]"
     >
-      {/* Compact Console Quick-Access Blade (UNRENDERED v2) */}
       <aside
         ref={bladeRef}
         style={{
           backgroundImage:
-            'radial-gradient(ellipse 80% 40% at 90% 5%, rgba(216, 255, 61, 0.06), transparent 65%), radial-gradient(rgba(216, 255, 61, 0.045) 1.15px, transparent 1.15px)',
+            'radial-gradient(ellipse 80% 40% at 90% 5%, rgba(var(--theme-accent-rgb, 216, 255, 61), 0.06), transparent 65%), radial-gradient(var(--theme-dot-rgba, rgba(216, 255, 61, 0.045)) 1.15px, transparent 1.15px)',
           backgroundSize: '100% 100%, 16px 16px',
         }}
-        className={`relative h-full max-w-[94vw] ${
-          activeTab === 'map' ? 'w-[740px]' : activeTab === 'ai' ? 'w-[500px]' : 'w-[442px]'
-        } rounded-xl bg-[rgba(var(--theme-bg-rgb),0.90)] backdrop-blur-2xl border-[1.5px] border-[var(--theme-accent)]/65 shadow-[-12px_0_48px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)] flex overflow-hidden transition-[width] duration-200 ease-out gamebar-blade`}
+        className="relative w-full h-full rounded-xl bg-[rgba(var(--theme-bg-rgb),0.93)] backdrop-blur-2xl border-[1.5px] border-[var(--theme-accent)]/60 shadow-[-12px_0_48px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.12)] flex flex-col overflow-hidden gamebar-blade"
       >
-        {/* Corner Accent Ticks */}
         <span className="unr-corner unr-corner--tl rounded-tl-[10px]" />
         <span className="unr-corner unr-corner--tr rounded-tr-[10px]" />
         <span className="unr-corner unr-corner--bl rounded-bl-[10px]" />
         <span className="unr-corner unr-corner--br rounded-br-[10px]" />
 
-        {/* Left Vertical Console Icon + Label Rail */}
-        <nav
-          aria-label="Navigasi Game Bar"
-          className={`w-[68px] shrink-0 border-r py-2.5 flex flex-col items-center justify-between z-10 transition-colors ${
-            focusZone === 'rail'
-              ? 'bg-[#041000]/75 border-[#D8FF3D]/35 ring-1 ring-inset ring-[#D8FF3D]/35'
-              : 'bg-[#041000]/58 border-[#D8FF3D]/14'
-          }`}
-        >
-          <div className="flex flex-col items-center gap-2">
+        {/* Clean Single-Row Header */}
+        <header className="px-3.5 pt-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 bg-[#041000]/45">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src={logoUnrendered}
               alt="UNRENDERED"
-              className="w-8 h-8 rounded-[7px] border border-[#D8FF3D] [image-rendering:pixelated]"
-              title="UNRENDERED LAUNCHER Game Bar"
+              className="w-7 h-7 rounded-[7px] border border-[#D8FF3D] [image-rendering:pixelated] shrink-0"
             />
-            <span className="px-1.5 py-0.5 rounded-[5px] bg-[#12340A] border border-[#D8FF3D]/55 unr-kicker text-[6.5px] text-[#D8FF3D]">LB</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    state.activeGame ? 'bg-[#D8FF3D] shadow-[0_0_8px_#D8FF3D]' : 'bg-white/25'
+                  }`}
+                />
+                <span className="text-[13px] font-bold text-white truncate">
+                  {state.activeGame ? state.activeGame.name : 'Siap Siaga'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#DCEBD2]/70">
+                <span className="unr-terminal text-[15px] leading-none text-[#D8FF3D] tabular-nums">
+                  {state.activeGame ? formatDurationClock(sessionSec) : 'GAME BAR'}
+                </span>
+                {isRecording && (
+                  <span className="px-1.5 py-0.5 rounded-[5px] bg-[#FF3B3B]/20 border border-[#FF3B3B] unr-kicker text-[6px] text-white animate-pulse tabular-nums">
+                    REC {formatDurationClock(recSeconds)}
+                  </span>
+                )}
+                {replayArmed && !isRecording && (
+                  <span className="px-1.5 py-0.5 rounded-[5px] bg-[#2FA8FF]/18 border border-[#2FA8FF] unr-kicker text-[6px] text-white">
+                    REPLAY {state.settings?.replayDurationSec || 30}S
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-col items-center gap-1 my-1.5 overflow-y-auto no-scrollbar">
-            {TABS.map(({ id, label, shortLabel, Icon }) => {
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleMic}
+              title={audioState.input?.muted ? `Unmute Mikrofon (${glyph.y})` : `Mute Mikrofon (${glyph.y})`}
+              aria-label={audioState.input?.muted ? 'Unmute Mikrofon' : 'Mute Mikrofon'}
+              className={`h-8 px-2 rounded-[8px] border inline-flex items-center gap-1 text-[11px] font-bold transition gb-focus ${
+                audioState.input?.muted
+                  ? 'bg-[#FF3B3B]/20 border-[#FF3B3B] text-[#FF9B9B]'
+                  : 'bg-[#0D2405]/75 hover:border-[#D8FF3D]/55 border-white/10 text-[#DCEBD2]'
+              }`}
+            >
+              <MicIcon className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-extrabold opacity-80 leading-none">{glyph.y}</span>
+            </button>
+
+            {battPct >= 0 && (
+              <span className="px-2 py-1 rounded-[8px] bg-[#041000]/75 border border-white/10 unr-terminal text-[15px] leading-none text-[#DCEBD2] tabular-nums">
+                {perf?.power?.charging ? '⚡' : ''}
+                {battPct}%
+              </span>
+            )}
+
+            <span className="px-2 py-1 rounded-[8px] bg-[#041000]/75 border border-white/10 unr-terminal text-[16px] leading-none text-white tabular-nums">
+              {clockText}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => window.api.gameBarClose()}
+              title={`Tutup Game Bar (${glyph.b} / Esc)`}
+              aria-label="Tutup Game Bar"
+              className="w-8 h-8 rounded-[8px] bg-[#0D2405]/75 hover:bg-[#FF3B3B] border border-white/10 text-[#DCEBD2] hover:text-white flex items-center justify-center transition gb-focus"
+            >
+              <CloseIcon className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Top 4-Pillar Controller Tab Dock (LB / RB) */}
+        <nav
+          aria-label="Tab Game Bar"
+          className={`px-3.5 pb-2.5 pt-1 flex items-center gap-2 shrink-0 bg-[#041000]/45 ${
+            expanded ? 'border-b border-white/10' : ''
+          }`}
+        >
+          <span className="px-2 py-1 rounded-[6px] bg-[#12340A] border border-[#D8FF3D]/45 text-[10px] font-extrabold tracking-wider text-[#D8FF3D] shrink-0">
+            {glyph.lb}
+          </span>
+
+          <div className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-[10px] bg-[#041000]/80 border border-white/10">
+            {TOP_TABS.map(({ id, label, Icon }) => {
+              const displayLabel = id === 'ai' && !aiEnabled ? 'Catatan' : label;
+              const DisplayIcon = id === 'ai' && !aiEnabled ? NoteIcon : Icon;
               const isActive = activeTab === id;
-              const isRailFocused = isActive && focusZone === 'rail';
-              const hasRecBadge = id === 'capture' && (isRecording || replayArmed);
-              const isAiTab = id === 'ai';
               return (
                 <button
                   key={id}
                   ref={(el) => {
-                    railBtnRefs.current[id] = el;
+                    tabBtnRefs.current[id] = el;
                   }}
                   type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
-                    setActiveTab(id);
-                    setFocusZone('rail');
+                    if (isActive) {
+                      setExpanded((prev) => !prev);
+                    } else {
+                      setActiveTab(id);
+                      setExpanded(true);
+                    }
                   }}
-                  className={`relative w-[54px] py-1.5 rounded-[10px] border flex flex-col items-center justify-center gap-1 transition-all ${FOCUS_RING} ${
+                  className={`h-8 rounded-[8px] inline-flex items-center justify-center gap-1.5 text-xs font-bold transition gb-focus ${
                     isActive
-                      ? `bg-[#D8FF3D] border-[#D8FF3D] text-[#071801] shadow-[0_4px_14px_rgba(216,255,61,0.34)] ${
-                          isRailFocused ? 'ring-2 ring-white scale-[1.03]' : ''
-                        }`
-                      : isAiTab
-                        ? 'border-[#884CFA]/45 text-[#C7A6FF] hover:bg-white/8 hover:text-white'
-                        : 'border-transparent text-[#DCEBD2]/65 hover:text-white hover:bg-white/8'
+                      ? 'bg-[#D8FF3D] text-[#071801] shadow-[0_3px_12px_rgba(216,255,61,0.28)]'
+                      : 'text-[#DCEBD2]/75 hover:text-white hover:bg-white/6'
                   }`}
                 >
-                  {isActive && (
-                    <span className="absolute -left-[7px] top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#D8FF3D]" />
-                  )}
-                  <Icon className="w-[15px] h-[15px]" />
-                  <span className="unr-kicker text-[5.5px] leading-none tracking-tight">
-                    {shortLabel || label}
-                  </span>
-                  {hasRecBadge && (
-                    <span
-                      className={`absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full ${
-                        isRecording ? 'bg-[#FF3B3B] shadow-[0_0_6px_#FF3B3B] animate-ping' : 'bg-[#2FA8FF]'
-                      }`}
-                    />
-                  )}
+                  <DisplayIcon className="w-3.5 h-3.5" />
+                  <span>{displayLabel}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex flex-col items-center gap-2">
-            <span className="px-1.5 py-0.5 rounded-[5px] bg-[#12340A] border border-[#D8FF3D]/55 unr-kicker text-[6.5px] text-[#D8FF3D]">RB</span>
-            <button
-              type="button"
-              onClick={() => window.api.gameBarOpenMainLauncher({ enterBigPicture: false })}
-              title="Buka Window Utama Launcher"
-              aria-label="Buka Launcher Utama"
-              className={`w-[38px] h-[38px] rounded-[10px] bg-white/5 hover:bg-white/12 border border-white/10 flex items-center justify-center text-[#DCEBD2] hover:text-[#D8FF3D] transition ${FOCUS_RING}`}
-            >
-              <HomeIcon className="w-4 h-4" />
-            </button>
-          </div>
+          <span className="px-2 py-1 rounded-[6px] bg-[#12340A] border border-[#D8FF3D]/45 text-[10px] font-extrabold tracking-wider text-[#D8FF3D] shrink-0">
+            {glyph.rb}
+          </span>
         </nav>
 
-        {/* Right Single-Column Main Blade Canvas */}
-        <div className="flex-1 min-w-0 flex flex-col relative z-10">
-          {/* Compact Top Status Header */}
-          <header className="px-3.5 py-2.5 border-b border-[#D8FF3D]/14 flex items-center justify-between gap-2 shrink-0 bg-[#041000]/42">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="unr-tech text-[13px] text-white uppercase truncate">{currentTabMeta.label}</h1>
-                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[#884CFA]/20 border border-[#884CFA]/55 unr-kicker text-[6px] text-[#D7C2FF]">
-                  AI DOCKED
-                </span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-[5px] border text-[9.5px] font-bold tracking-tight shrink-0 ${
-                    focusZone === 'content'
-                      ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
-                      : 'bg-[#D8FF3D]/12 border-[#D8FF3D]/42 text-[#D8FF3D]'
-                  }`}
-                >
-                  {focusZone === 'content' ? 'Di Menu • B Kembali' : 'Pilih Tab • ↑↓ / A'}
-                </span>
-                {isRecording && (
-                  <span className="px-1.5 py-0.5 rounded-[5px] bg-[#FF3B3B]/20 border border-[#FF3B3B] unr-kicker text-[6.5px] text-white animate-pulse tabular-nums">
-                    REC {formatDurationClock(recSeconds)}
-                  </span>
-                )}
-                {replayArmed && !isRecording && (
-                  <span className="px-1.5 py-0.5 rounded-[5px] bg-[#2FA8FF]/18 border border-[#2FA8FF] unr-kicker text-[6.5px] text-white">
-                    REPLAY {state.settings?.replayDurationSec || 30}S
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#DCEBD2]/65 min-w-0">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    state.activeGame ? 'bg-[#D8FF3D] shadow-[0_0_8px_#D8FF3D]' : 'bg-[#303F2A]'
-                  }`}
-                />
-                <span className="truncate">
-                  {state.activeGame ? `${state.activeGame.name} · ${formatDurationClock(sessionSec)}` : 'Siap Siaga'}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await window.api.gameBarSetMicAudio({ muted: !audioState.input?.muted });
-                  if (res?.ok) setAudioState(res);
-                }}
-                title={audioState.input?.muted ? 'Unmute Mikrofon' : 'Mute Mikrofon'}
-                aria-label={audioState.input?.muted ? 'Unmute Mikrofon' : 'Mute Mikrofon'}
-                className={`w-7 h-7 rounded-lg border flex items-center justify-center transition ${FOCUS_RING} ${
-                  audioState.input?.muted
-                    ? 'bg-[#FF3B3B]/22 border-[#FF3B3B] text-[#FF8E8E]'
-                    : 'bg-[#0D2405]/75 hover:border-[#D8FF3D]/55 border-white/10 text-[#DCEBD2]'
-                }`}
-              >
-                <MicIcon className="w-3.5 h-3.5" />
-              </button>
-
-              {battPct >= 0 && (
-                <span className="px-2 py-1 rounded-lg bg-[#041000]/75 border border-white/10 unr-terminal text-[15px] leading-none text-[#DCEBD2] tabular-nums">
-                  {perf?.power?.charging ? '⚡' : ''}
-                  {battPct}%
-                </span>
-              )}
-
-              {padBatt !== 'none' && (
-                <span
-                  className="px-1.5 py-1 rounded-lg bg-[#041000]/75 border border-white/10 text-[10px] text-[#D8FF3D] capitalize"
-                  title="Baterai Controller"
-                >
-                  {padBatt}
-                </span>
-              )}
-
-              <span className="px-2 py-1 rounded-[7px] bg-[#041000]/75 border border-white/10 unr-terminal text-[17px] leading-none text-white tabular-nums">
-                {clockText}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => window.api.gameBarClose()}
-                title="Tutup Game Bar (Esc / B)"
-                aria-label="Tutup Game Bar"
-                className={`w-7 h-7 rounded-lg bg-[#0D2405]/75 hover:bg-[#FF3B3B] border border-white/10 text-[#DCEBD2] hover:text-white flex items-center justify-center transition ${FOCUS_RING}`}
-              >
-                <CloseIcon className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </header>
-
-          {/* Main Scrollable Content */}
-          <main
-            ref={contentRef}
-            onPointerDownCapture={() => setFocusZone('content')}
-            className={`flex-1 min-h-0 flex flex-col overflow-hidden transition-shadow ${
-              focusZone === 'content' ? 'ring-1 ring-inset ring-[#D8FF3D]/35' : ''
-            }`}
-          >
-            {activeTab === 'home' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3 space-y-2.5">
-                {/* Active Game Hero Card */}
-                <section className="relative overflow-hidden rounded-[10px] bg-gradient-to-br from-[#12340A]/85 to-[#071801]/82 border border-[#D8FF3D]/25 p-3 space-y-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
-                  {state.activeGame ? (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="unr-kicker text-[7px] text-[#D8FF3D]">
-                            SEDANG BERJALAN
-                          </div>
-                          <div className="text-sm font-bold text-white truncate mt-0.5">{state.activeGame.name}</div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-[7px] bg-[#041000]/80 border border-[#D8FF3D]/45 unr-terminal text-[18px] leading-none text-[#D8FF3D] tabular-nums shrink-0">
-                          {formatDurationClock(sessionSec)}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => window.api.gameBarClose()}
-                          className={`h-8 px-2.5 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] shadow transition ${FOCUS_RING}`}
-                        >
-                          Lanjut
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => window.api.captureTakeScreenshot({ gameName: state.activeGame.name })}
-                          className={`inline-flex items-center justify-center gap-1 h-8 px-2 rounded-lg bg-[#041000]/65 hover:border-[#D8FF3D]/55 border border-white/10 text-xs font-semibold text-white transition ${FOCUS_RING}`}
-                        >
-                          <CameraIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                          Foto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await window.api.gameBarForceCloseGame(state.activeGame.id);
-                            showBarToast(
-                              res?.ok ? 'Game Ditutup' : 'Gagal',
-                              res?.message || res?.error || '',
-                              Boolean(res?.ok)
-                            );
-                          }}
-                          className={`inline-flex items-center justify-center gap-1 h-8 px-2 rounded-lg bg-[#FF3B3B]/16 hover:bg-[#FF3B3B]/30 border border-[#FF3B3B]/55 text-xs font-semibold text-[#FF8E8E] transition ${FOCUS_RING}`}
-                        >
-                          <PowerIcon className="w-3.5 h-3.5" />
-                          Tutup
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => window.api.gameBarQuickTranslate()}
-                        className={`w-full px-3 py-2 rounded-lg bg-[#884CFA]/18 hover:bg-[#884CFA]/30 border border-[#884CFA]/55 flex items-center justify-between gap-2 text-xs font-semibold text-[#E8DCFF] transition ${FOCUS_RING}`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <SparklesIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                          <span>Terjemahkan Layar &amp; Item (AI)</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-[#D8FF3D]">Ctrl+Shift+T</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => window.api.gameBarQuickBookTranslate()}
-                        className={`w-full px-3 py-2 rounded-lg bg-[#D8FF3D]/12 hover:bg-[#D8FF3D]/22 border border-[#D8FF3D]/45 flex items-center justify-between gap-2 text-xs font-semibold text-[#F1FFE0] transition ${FOCUS_RING}`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <NoteIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                          <span>Baca Buku / Surat Lengkap (AI)</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-[#D8FF3D]">Ctrl+Shift+B</span>
-                      </button>
-
-                      {/* Opt-in Baca State Game (Default OFF, Dark Gray Disabled for Online / Anti-Cheat) */}
-                      {(() => {
-                        const verdict = state.activeGame?.safetyVerdict;
-                        const isBlocked = verdict ? !verdict.allowed : false;
-                        const isEnabled = !isBlocked && Boolean(state.activeGame?.liveStateReaderEnabled);
-                        if (isBlocked) {
-                          return (
-                            <button
-                              type="button"
-                              disabled
-                              title={verdict?.reasons?.join(' • ') || 'Dikunci untuk game online / anti-cheat'}
-                              className="w-full px-3 py-2 rounded-xl bg-[#131720] border border-white/8 text-[#5B6478] cursor-not-allowed flex items-center justify-between gap-2 text-left"
-                            >
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold min-w-0 truncate">
-                                <ShieldIcon className="w-3.5 h-3.5 text-[#525B70] shrink-0" />
-                                <span className="truncate">Baca State Game: Terkunci</span>
-                              </span>
-                              <span className="text-[9px] text-[#525B70] truncate max-w-[140px]">
-                                {verdict?.reasons?.[0] || 'Online / Anti-Cheat'}
-                              </span>
-                            </button>
-                          );
-                        }
-                        return (
-                          <div className="space-y-1.5">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const nextEnabled = !state.activeGame.liveStateReaderEnabled;
-                                const res = await window.api.setLiveStateReader({
-                                  gameId: state.activeGame.id,
-                                  enabled: nextEnabled,
-                                });
-                                if (!res?.ok) {
-                                  showBarToast('Terkunci', res?.error || 'Tidak diizinkan untuk game ini.', false);
-                                } else if (nextEnabled && res?.needsAiAnalysis) {
-                                  showBarToast(
-                                    'Menganalisa State',
-                                    'AI sedang memindai save & menyusun pembaca state game ini...',
-                                    true
-                                  );
-                                  window.api
-                                    .analyzeGameState(state.activeGame.id)
-                                    .then((aRes) => {
-                                      if (aRes?.ok && aRes.state) {
-                                        setLiveGameState(aRes.state);
-                                        showBarToast('Baca State Siap', aRes.state.summaryLine, true);
-                                      } else if (aRes?.error) {
-                                        showBarToast('Info Baca State', aRes.error, false);
-                                      }
-                                    })
-                                    .catch(() => {});
-                                } else {
-                                  const warn = res?.verdict?.warnings?.[0];
-                                  showBarToast(
-                                    nextEnabled ? 'Baca State Aktif' : 'Baca State Nonaktif',
-                                    warn ||
-                                      (nextEnabled
-                                        ? res?.initialState?.summaryLine || 'Mode baca state offline diaktifkan.'
-                                        : 'Fitur dimatikan.'),
-                                    true
-                                  );
-                                }
-                              }}
-                              className={`w-full px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs font-semibold transition ${FOCUS_RING} ${
-                                isEnabled
-                                  ? 'bg-[#D8FF3D]/12 hover:bg-[#D8FF3D]/18 border-[#D8FF3D]/45 text-white'
-                                  : 'bg-[#041000]/65 hover:border-[#D8FF3D]/35 border-white/10 text-[#DCEBD2]'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-1.5 text-[11px]">
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    isEnabled ? 'bg-[#D8FF3D] animate-pulse' : 'bg-[#303F2A]'
-                                  }`}
-                                />
-                                <ShieldIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                                <span>Baca State Game (AI)</span>
-                              </span>
-                              <span className={`unr-kicker text-[7px] ${isEnabled ? 'text-[#D8FF3D]' : 'text-[#DCEBD2]/55'}`}>{isEnabled ? 'ON' : 'OFF'}</span>
-                            </button>
-                            {isEnabled && stateAnalysisMsg && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/75 border border-[#D8FF3D]/30 text-[10px] text-[#D8FF3D] leading-snug">
-                                <div className="font-medium truncate">{stateAnalysisMsg}</div>
-                              </div>
-                            )}
-                            {isEnabled && !stateAnalysisMsg && liveGameState?.ok && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-[#041000]/75 border border-[#D8FF3D]/30 unr-terminal text-[16px] text-[#D8FF3D] leading-tight">
-                                <div className="truncate">{liveGameState.summaryLine}</div>
-                              </div>
-                            )}
-                            {isEnabled && !stateAnalysisMsg && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  setStateAnalysisMsg('Menjalankan analisis Deep REA...');
-                                  showBarToast(
-                                    'Deep REA Aktif',
-                                    'AI menganalisa format save game via /reverse-engineer-anything...',
-                                    true
-                                  );
-                                  try {
-                                    const aRes = await window.api.analyzeGameState(state.activeGame.id, {
-                                      mode: 'deep_rea',
-                                    });
-                                    if (aRes?.ok && aRes.state) {
-                                      setLiveGameState(aRes.state);
-                                      showBarToast('Deep REA Selesai', aRes.state.summaryLine, true);
-                                    } else if (aRes?.error) {
-                                      showBarToast('Info Deep REA', aRes.error, false);
-                                    }
-                                  } finally {
-                                    setStateAnalysisMsg('');
-                                  }
-                                }}
-                                className={`w-full px-2.5 py-1.5 rounded-lg bg-[#884CFA]/20 hover:bg-[#884CFA]/35 border border-[#884CFA]/45 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-[#D7C2FF] transition ${FOCUS_RING}`}
-                              >
-                                <CpuIcon className="w-3 h-3" />
-                                <span>Analisa Save (Deep REA)</span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </>
-                  ) : (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#F3F5F9]">Belum Ada Game Aktif</div>
-                          <p className="text-[11px] text-[#8B98B0] mt-0.5">
-                            Kontrol audio, capture, &amp; AI Copilot tetap siap digunakan.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => window.api.captureTakeScreenshot({ gameName: 'Desktop' })}
-                          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] transition ${FOCUS_RING}`}
-                        >
-                          <CameraIcon className="w-3.5 h-3.5" />
-                          Screenshot
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => window.api.gameBarQuickTranslate()}
-                        className={`w-full px-3 py-2 rounded-lg bg-[#884CFA]/18 hover:bg-[#884CFA]/30 border border-[#884CFA]/55 flex items-center justify-between gap-2 text-xs font-semibold text-[#E8DCFF] transition ${FOCUS_RING}`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <SparklesIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                          <span>Terjemahkan Layar &amp; Item (AI)</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-[#D8FF3D]">Ctrl+Shift+T</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => window.api.gameBarQuickBookTranslate()}
-                        className={`w-full px-3 py-2 rounded-lg bg-[#D8FF3D]/12 hover:bg-[#D8FF3D]/22 border border-[#D8FF3D]/45 flex items-center justify-between gap-2 text-xs font-semibold text-[#F1FFE0] transition ${FOCUS_RING}`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <NoteIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
-                          <span>Baca Buku / Surat Lengkap (AI)</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-[#D8FF3D]">Ctrl+Shift+B</span>
-                      </button>
-                    </div>
-                  )}
-                </section>
-
-                {/* Quick Audio + Record/Replay Deck */}
-                <section className="rounded-[10px] bg-[#0D2405]/68 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="unr-kicker text-[7px] text-[#DCEBD2]/65">VOLUME &amp; CAPTURE CEPAT</span>
-                    <span className="unr-terminal text-[18px] leading-none text-[#D8FF3D]">{audioState.output?.volume ?? 100}%</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await window.api.gameBarSetMasterAudio({ muted: !audioState.output?.muted });
-                        if (res?.ok) setAudioState(res);
-                      }}
-                      aria-label={audioState.output?.muted ? 'Unmute Output' : 'Mute Output'}
-                      className={`p-1.5 rounded-lg bg-[#041000]/65 hover:border-[#D8FF3D]/55 border border-white/10 transition ${FOCUS_RING}`}
-                    >
-                      {audioState.output?.muted ? (
-                        <VolumeOffIcon className="w-4 h-4 text-[#FF3B3B]" />
-                      ) : (
-                        <VolumeOnIcon className="w-4 h-4 text-[#D8FF3D]" />
-                      )}
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      aria-label="Volume Utama"
-                      value={audioState.output?.volume ?? 100}
-                      onChange={async (e) => {
-                        const vol = Number(e.target.value);
-                        setAudioState((p) => ({ ...p, output: { ...p.output, volume: vol } }));
-                        await window.api.gameBarSetMasterAudio({ volume: vol });
-                      }}
-                      className={`flex-1 gamebar-slider ${FOCUS_RING}`}
-                    />
-                  </div>
+        {/* Main Direct-Focus Content Surface (Hidden until user confirms in Compact Mode) */}
+        {expanded && (
+        <main ref={contentRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {activeTab === 'actions' && (
+            <div key="tab-actions" className="gb-tab-enter flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+              {/* Hero Reflex Actions */}
+              {state.activeGame ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    data-gb-primary="true"
+                    onClick={() => window.api.gameBarClose()}
+                    className="gb-focus w-full h-12 px-4 rounded-[10px] bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801] shadow-[0_8px_22px_rgba(216,255,61,0.28),3px_3px_0_#020800] flex items-center justify-center gap-2 transition"
+                  >
+                    <PlayIcon className="w-4 h-4" />
+                    <span>Lanjut Main</span>
+                  </button>
 
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={isRecording ? handleStopRecording : handleStartRecording}
-                      className={`h-8 px-3 rounded-lg text-xs font-bold transition ${FOCUS_RING} ${
-                        isRecording
-                          ? 'bg-[#FF3B3B] hover:bg-[#DC2626] text-white'
-                          : 'bg-[#041000]/65 hover:border-[#D8FF3D]/55 border border-white/10 text-white'
-                      }`}
+                      onClick={handleInstantScreenshot}
+                      className="gb-focus h-11 px-3 rounded-[10px] bg-[#0D2405]/75 hover:border-[#D8FF3D]/60 border border-white/12 flex items-center justify-center gap-2 text-xs font-bold text-white transition"
                     >
-                      {isRecording ? `Stop (${formatDurationClock(recSeconds)})` : '● Rekam Layar'}
+                      <CameraIcon className="w-4 h-4 text-[#D8FF3D]" />
+                      <span>Foto ({glyph.x})</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={replayArmed ? handleSaveReplay : handleToggleReplay}
-                      disabled={replayBusy}
-                      className={`h-8 px-3 rounded-lg text-xs font-bold transition ${FOCUS_RING} ${
-                        replayArmed
-                          ? 'bg-[#2FA8FF]/18 hover:bg-[#2FA8FF]/28 border border-[#2FA8FF]/65 text-[#8FD2FF]'
-                          : 'bg-[#041000]/65 hover:border-[#2FA8FF]/55 border border-white/10 text-[#DCEBD2]'
-                      }`}
-                    >
-                      {replayArmed ? (replayBusy ? 'Menyimpan...' : 'Simpan Replay') : 'Aktifkan Replay'}
-                    </button>
-                  </div>
-                </section>
 
-                {/* Now Playing Media Card */}
-                <section className="rounded-[10px] bg-[#0D2405]/68 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="unr-kicker text-[7px] text-[#DCEBD2]/65">MEDIA &amp; MUSIK</span>
                     <button
                       type="button"
-                      onClick={refreshMedia}
-                      aria-label="Segarkan Media"
-                      className={`p-1 rounded-lg text-[#DCEBD2]/65 hover:text-[#D8FF3D] hover:bg-white/8 ${FOCUS_RING}`}
+                      onClick={handleForceCloseStep}
+                      className={`gb-focus h-11 px-3 rounded-[10px] border flex items-center justify-center gap-2 text-xs font-bold transition ${
+                        confirmCloseArmed
+                          ? 'bg-[#FF3B3B] border-white text-white shadow-[0_4px_16px_rgba(255,59,59,0.45)]'
+                          : 'bg-[#FF3B3B]/14 hover:bg-[#FF3B3B]/28 border-[#FF3B3B]/50 text-[#FFA8A8]'
+                      }`}
                     >
-                      <RefreshIcon className="w-3.5 h-3.5" />
+                      <PowerIcon className="w-4 h-4" />
+                      <span>{confirmCloseArmed ? 'Tekan Lagi: Tutup?' : 'Tutup Game'}</span>
                     </button>
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    {mediaState.thumbnail ? (
-                      <img
-                        src={mediaState.thumbnail}
-                        alt="Album art"
-                        className="w-9 h-9 rounded-lg object-cover border border-white/15 shrink-0"
-                      />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-gb-primary="true"
+                    onClick={handleInstantScreenshot}
+                    className="gb-focus h-12 px-3 rounded-[10px] bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] flex items-center justify-center gap-2 shadow transition"
+                  >
+                    <CameraIcon className="w-4 h-4" />
+                    <span>Screenshot ({glyph.x})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.api.gameBarOpenMainLauncher({ enterBigPicture: false })}
+                    className="gb-focus h-12 px-3 rounded-[10px] bg-[#0D2405]/75 hover:border-[#D8FF3D]/60 border border-white/12 text-xs font-bold text-white flex items-center justify-center gap-2 transition"
+                  >
+                    <HomeIcon className="w-4 h-4 text-[#D8FF3D]" />
+                    <span>Buka Launcher</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Master Volume Row */}
+              <section className="gb-slider-row rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2 transition">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#DCEBD2]/80">Volume Utama</span>
+                  <span className="unr-terminal text-[18px] leading-none text-[#D8FF3D] tabular-nums">
+                    ◀ {audioState.output?.volume ?? 100}% ▶
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await window.api.gameBarSetMasterAudio({ muted: !audioState.output?.muted });
+                      if (res?.ok) setAudioState(res);
+                    }}
+                    aria-label={audioState.output?.muted ? 'Unmute Output' : 'Mute Output'}
+                    className="gb-focus w-10 h-10 rounded-[9px] bg-[#041000]/75 hover:border-[#D8FF3D]/55 border border-white/12 flex items-center justify-center shrink-0 transition"
+                  >
+                    {audioState.output?.muted ? (
+                      <VolumeOffIcon className="w-4 h-4 text-[#FF5E5E]" />
                     ) : (
-                      <div className="w-9 h-9 rounded-lg bg-[#041000]/75 border border-white/10 flex items-center justify-center text-[#D8FF3D] shrink-0 text-sm">
-                        ♫
-                      </div>
+                      <VolumeOnIcon className="w-4 h-4 text-[#D8FF3D]" />
                     )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-white truncate">
-                        {mediaState.hasSession && mediaState.title ? mediaState.title : 'Kontrol Media Siap'}
-                      </div>
-                      <div className="text-[11px] text-[#DCEBD2]/65 truncate">
-                        {mediaState.hasSession && mediaState.artist
-                          ? mediaState.artist
-                          : 'Spotify / Browser / Pemutar aktif'}
+                  </button>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    aria-label="Volume Utama"
+                    value={audioState.output?.volume ?? 100}
+                    onChange={async (e) => {
+                      const vol = Number(e.target.value);
+                      setAudioState((p) => ({ ...p, output: { ...p.output, volume: vol } }));
+                      await window.api.gameBarSetMasterAudio({ volume: vol });
+                    }}
+                    className="flex-1 gamebar-slider"
+                  />
+                </div>
+              </section>
+
+              {/* Capture & Replay Quick Row */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={isRecording ? handleStopRecording : handleStartRecording}
+                  className={`gb-focus h-11 px-3 rounded-[10px] border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    isRecording
+                      ? 'bg-[#FF3B3B] hover:bg-[#DC2626] border-white/40 text-white'
+                      : 'bg-[#0D2405]/70 hover:border-[#D8FF3D]/55 border-white/12 text-white'
+                  }`}
+                >
+                  <VideoIcon className="w-3.5 h-3.5" />
+                  <span>{isRecording ? `Stop (${formatDurationClock(recSeconds)})` : 'Rekam Layar'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={replayArmed ? handleSaveReplay : handleToggleReplay}
+                  disabled={replayBusy}
+                  className={`gb-focus h-11 px-3 rounded-[10px] border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    replayArmed
+                      ? 'bg-[#D8FF3D]/16 hover:bg-[#D8FF3D]/26 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                      : 'bg-[#0D2405]/70 hover:border-[#D8FF3D]/55 border-white/12 text-[#DCEBD2]'
+                  }`}
+                >
+                  <span>
+                    {replayArmed ? (replayBusy ? 'Menyimpan...' : 'Simpan Replay') : `Replay ${replayDurLabel}`}
+                  </span>
+                </button>
+              </div>
+
+              {/* AI Quick Actions */}
+              {aiEnabled && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.api.gameBarQuickTranslate()}
+                  className="gb-focus h-11 px-3 rounded-[10px] bg-[#884CFA]/20 hover:bg-[#884CFA]/32 border border-[#884CFA]/55 flex items-center justify-center gap-1.5 text-xs font-bold text-[#EFE6FF] transition"
+                >
+                  <SparklesIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                  <span>Terjemah Layar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => window.api.gameBarQuickBookTranslate()}
+                  className="gb-focus h-11 px-3 rounded-[10px] bg-[#0D2405]/70 hover:border-[#D8FF3D]/55 border border-[#D8FF3D]/35 flex items-center justify-center gap-1.5 text-xs font-bold text-[#F1FFE0] transition"
+                >
+                  <NoteIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                  <span>Baca Buku</span>
+                </button>
+              </div>
+              )}
+
+              {/* Contextual Media Controls (only visible when player active) */}
+              {mediaState.hasSession && mediaState.title && (
+                <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {mediaState.thumbnail ? (
+                        <img
+                          src={mediaState.thumbnail}
+                          alt="Album art"
+                          className="w-8 h-8 rounded-[7px] object-cover border border-white/15 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-[7px] bg-[#041000]/75 border border-white/10 flex items-center justify-center text-[#D8FF3D] shrink-0 text-xs">
+                          ♫
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{mediaState.title}</div>
+                        {mediaState.artist && (
+                          <div className="text-[11px] text-[#DCEBD2]/65 truncate">{mediaState.artist}</div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1521,9 +1486,9 @@ export function GameBarOverlay() {
                         if (res) setMediaState(res);
                       }}
                       aria-label="Lagu Sebelumnya"
-                      className={`h-7 rounded-lg bg-[#041000]/65 hover:border-[#D8FF3D]/55 border border-white/10 flex items-center justify-center ${FOCUS_RING}`}
+                      className="gb-focus h-10 rounded-[8px] bg-[#041000]/70 hover:border-[#D8FF3D]/55 border border-white/10 flex items-center justify-center"
                     >
-                      <SkipBackIcon className="w-3.5 h-3.5" />
+                      <SkipBackIcon className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
@@ -1531,9 +1496,9 @@ export function GameBarOverlay() {
                         const res = await window.api.gameBarControlMedia('play_pause');
                         if (res) setMediaState(res);
                       }}
-                      className={`h-7 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] flex items-center justify-center gap-1 ${FOCUS_RING}`}
+                      className="gb-focus h-10 rounded-[8px] bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] flex items-center justify-center gap-1"
                     >
-                      {mediaState.isPlaying ? <PauseIcon className="w-3.5 h-3.5" /> : <PlayIcon className="w-3.5 h-3.5" />}
+                      {mediaState.isPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
                       <span>{mediaState.isPlaying ? 'Pause' : 'Play'}</span>
                     </button>
                     <button
@@ -1543,1008 +1508,1171 @@ export function GameBarOverlay() {
                         if (res) setMediaState(res);
                       }}
                       aria-label="Lagu Berikutnya"
-                      className={`h-7 rounded-lg bg-[#041000]/65 hover:border-[#D8FF3D]/55 border border-white/10 flex items-center justify-center ${FOCUS_RING}`}
+                      className="gb-focus h-10 rounded-[8px] bg-[#041000]/70 hover:border-[#D8FF3D]/55 border border-white/10 flex items-center justify-center"
                     >
-                      <SkipForwardIcon className="w-3.5 h-3.5" />
+                      <SkipForwardIcon className="w-4 h-4" />
                     </button>
                   </div>
                 </section>
+              )}
 
-                {/* Compact Pinned HUD Widget Controls */}
-                <section className="rounded-[10px] bg-[#0D2405]/68 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="unr-kicker text-[7px] text-[#DCEBD2]/65">PIN WIDGET HUD</span>
-                    <span className="unr-terminal text-[16px] leading-none text-[#DCEBD2]">{state.settings?.gameBarHudOpacity ?? 85}% Opacity</span>
-                  </div>
+              {/* Accordion 1: HUD Widget Overlay */}
+              <div className="rounded-[10px] bg-[#0D2405]/65 border border-white/10 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setHudAccordionOpen((o) => !o)}
+                  aria-expanded={hudAccordionOpen}
+                  className="gb-focus w-full h-11 px-3 flex items-center justify-between text-xs font-bold text-white hover:bg-white/5 transition"
+                >
+                  <span>Widget HUD Overlay</span>
+                  <span className="inline-flex items-center gap-2 text-[11px] text-[#D8FF3D]">
+                    {pinnedCount > 0 ? `${pinnedCount} aktif` : 'Atur'}
+                    <span>{hudAccordionOpen ? '▾' : '▸'}</span>
+                  </span>
+                </button>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {[
-                      { key: 'performance', label: 'Performa FPS' },
-                      { key: 'clock', label: 'Jam & Sesi' },
-                      { key: 'media', label: 'Musik Mini' },
-                      { key: 'notes', label: 'Catatan Game' },
-                      { key: 'minimap', label: 'Mini-Map' },
-                    ].map((w) => {
-                      const active = Boolean(pinned[w.key]);
-                      return (
-                        <button
-                          key={w.key}
-                          type="button"
-                          onClick={() => togglePin(w.key)}
-                          className={`px-2.5 h-7 rounded-[7px] border text-[11px] font-semibold text-left flex items-center justify-between transition ${FOCUS_RING} ${
-                            active
-                              ? 'bg-[#D8FF3D]/14 border-[#D8FF3D]/60 text-[#D8FF3D]'
-                              : 'bg-[#041000]/55 border-white/10 text-[#DCEBD2] hover:border-[#D8FF3D]/40'
-                          }`}
-                        >
-                          <span className="truncate">{w.label}</span>
-                          <span className="text-[10px]">{active ? '✓' : '+'}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                {hudAccordionOpen && (
+                  <div className="p-3 pt-1 space-y-2.5 border-t border-white/8">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { key: 'performance', label: 'Performa FPS' },
+                        { key: 'clock', label: 'Jam & Sesi' },
+                        { key: 'media', label: 'Musik Mini' },
+                        { key: 'notes', label: 'Catatan Game' },
+                        { key: 'minimap', label: 'Mini-Map' },
+                      ].map((w) => {
+                        const active = Boolean(pinned[w.key]);
+                        return (
+                          <button
+                            key={w.key}
+                            type="button"
+                            onClick={() => togglePin(w.key)}
+                            className={`gb-focus h-10 px-2.5 rounded-[8px] border text-xs font-semibold flex items-center justify-between transition ${
+                              active
+                                ? 'bg-[#D8FF3D]/16 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                                : 'bg-[#041000]/65 border-white/10 text-[#DCEBD2] hover:border-[#D8FF3D]/40'
+                            }`}
+                          >
+                            <span className="truncate">{w.label}</span>
+                            <span>{active ? '✓' : '+'}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                  <input
-                    type="range"
-                    min="30"
-                    max="100"
-                    aria-label="Transparansi HUD"
-                    value={state.settings?.gameBarHudOpacity ?? 85}
-                    onChange={async (e) => {
-                      const val = Number(e.target.value);
-                      const updated = await window.api.gameBarUpdateHudConfig({ gameBarHudOpacity: val });
-                      if (updated) setState((p) => ({ ...p, settings: updated }));
-                    }}
-                    className={`w-full gamebar-slider ${FOCUS_RING}`}
-                  />
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <select
-                      aria-label="Posisi HUD"
-                      value={state.settings?.gameBarHudPosition || 'top-left'}
-                      onChange={async (e) => {
-                        const updated = await window.api.gameBarUpdateHudConfig({ gameBarHudPosition: e.target.value });
-                        if (updated) setState((p) => ({ ...p, settings: updated }));
-                      }}
-                      className={`px-2.5 py-1 rounded-[7px] bg-[#041000]/80 border border-white/12 text-[11px] text-white ${FOCUS_RING}`}
-                    >
-                      <option value="top-left">HUD: Kiri Atas</option>
-                      <option value="top-right">HUD: Kanan Atas</option>
-                      <option value="bottom-left">HUD: Kiri Bawah</option>
-                      <option value="bottom-right">HUD: Kanan Bawah</option>
-                    </select>
-
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#041000]/65 border border-white/10 text-[11px] cursor-pointer">
+                    <div className="gb-slider-row p-2.5 rounded-[8px] bg-[#041000]/65 border border-white/10 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#DCEBD2]/75 font-semibold">Transparansi HUD</span>
+                        <span className="unr-terminal text-[16px] leading-none text-[#D8FF3D]">
+                          ◀ {state.settings?.gameBarHudOpacity ?? 85}% ▶
+                        </span>
+                      </div>
                       <input
-                        type="checkbox"
-                        checked={state.settings?.gameBarHudClickThrough !== false}
+                        type="range"
+                        min="30"
+                        max="100"
+                        aria-label="Transparansi HUD"
+                        value={state.settings?.gameBarHudOpacity ?? 85}
                         onChange={async (e) => {
+                          const val = Number(e.target.value);
+                          const updated = await window.api.gameBarUpdateHudConfig({ gameBarHudOpacity: val });
+                          if (updated) setState((p) => ({ ...p, settings: updated }));
+                        }}
+                        className="w-full gamebar-slider gb-focus"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextLock = anyHudUnlocked;
+                          const nextLayout = {};
+                          for (const [id, coords] of Object.entries(HUD_DEFAULT_COORDS)) {
+                            const cur = hudLayout[id];
+                            nextLayout[id] = {
+                              x: cur?.x ?? coords.x,
+                              y: cur?.y ?? coords.y,
+                              locked: nextLock,
+                            };
+                          }
                           const updated = await window.api.gameBarUpdateHudConfig({
-                            gameBarHudClickThrough: e.target.checked,
+                            gameBarHudLayout: nextLayout,
                           });
                           if (updated) setState((p) => ({ ...p, settings: updated }));
                         }}
-                        className="accent-[#D8FF3D]"
-                      />
-                      <span>Click-Through</span>
-                    </label>
-                  </div>
-                </section>
+                        className={`gb-focus h-10 px-2.5 rounded-[8px] border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                          anyHudUnlocked
+                            ? 'bg-[#D8FF3D] border-[#D8FF3D] text-[#071801]'
+                            : 'bg-[#041000]/65 border-[#D8FF3D]/45 text-[#D8FF3D] hover:bg-[#D8FF3D]/14'
+                        }`}
+                      >
+                        <span>{anyHudUnlocked ? 'Kunci Semua HUD' : 'Atur Posisi (Drag)'}</span>
+                      </button>
 
-                {/* Quick Launch Switcher */}
-                <section className="rounded-[10px] bg-[#0D2405]/68 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="unr-kicker text-[7px] text-[#DCEBD2]/65">QUICK LAUNCH</span>
-                    <button
-                      type="button"
-                      onClick={() => window.api.gameBarOpenMainLauncher({ enterBigPicture: true })}
-                      className={`unr-kicker text-[7px] text-[#D8FF3D] hover:underline ${FOCUS_RING}`}
-                    >
-                      Mode Konsol &rarr;
-                    </button>
-                  </div>
-                  {quickLaunchGames.length === 0 ? (
-                    <div className="text-[11px] text-[#DCEBD2]/55">Belum ada game lain di library.</div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {quickLaunchGames.map((g) => (
-                        <div
-                          key={g.id}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[7px] bg-[#041000]/55 border border-white/8"
-                        >
-                          <span className="text-[11.5px] font-semibold text-white truncate">{g.name}</span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              window.api.gameBarClose();
-                              await window.api.launchGame(g.id);
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 h-[22px] rounded-md bg-[#D8FF3D] hover:bg-[#E4FF75] text-[10.5px] font-extrabold text-[#071801] shrink-0 ${FOCUS_RING}`}
-                          >
-                            <PlayIcon className="w-3 h-3" />
-                            Main
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {activeTab === 'audio' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
-                {/* Master Output */}
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]">
-                      Output Audio Utama
-                    </span>
-                    <button
-                      type="button"
-                      onClick={refreshAudio}
-                      className={`p-1 rounded-lg text-[#8B98B0] hover:text-white hover:bg-white/10 ${FOCUS_RING}`}
-                    >
-                      <RefreshIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <select
-                    value={audioState.output?.defaultId || ''}
-                    onChange={async (e) => {
-                      const res = await window.api.gameBarSetDefaultAudioDevice(e.target.value);
-                      if (res?.ok) refreshAudio();
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white ${FOCUS_RING}`}
-                  >
-                    {(audioState.output?.devices || []).map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await window.api.gameBarSetMasterAudio({ muted: !audioState.output?.muted });
-                        if (res?.ok) setAudioState(res);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/16 text-xs font-semibold ${FOCUS_RING}`}
-                    >
-                      {audioState.output?.muted ? 'Unmute' : 'Mute'}
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={audioState.output?.volume ?? 100}
-                      onChange={async (e) => {
-                        const vol = Number(e.target.value);
-                        setAudioState((p) => ({ ...p, output: { ...p.output, volume: vol } }));
-                        await window.api.gameBarSetMasterAudio({ volume: vol });
-                      }}
-                      className={`flex-1 gamebar-slider ${FOCUS_RING}`}
-                    />
-                    <span className="w-9 text-right text-xs font-mono tabular-nums">
-                      {audioState.output?.volume ?? 100}%
-                    </span>
-                  </div>
-                </section>
-
-                {/* Input / Mic */}
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#34D399] block">
-                    Input Mikrofon
-                  </span>
-                  <select
-                    value={audioState.input?.defaultId || ''}
-                    onChange={async (e) => {
-                      const res = await window.api.gameBarSetDefaultAudioDevice(e.target.value);
-                      if (res?.ok) refreshAudio();
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white ${FOCUS_RING}`}
-                  >
-                    {(audioState.input?.devices || []).map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await window.api.gameBarSetMicAudio({ muted: !audioState.input?.muted });
-                        if (res?.ok) setAudioState(res);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold ${FOCUS_RING} ${
-                        audioState.input?.muted
-                          ? 'bg-rose-500/25 border border-rose-500/45 text-rose-200'
-                          : 'bg-white/10 hover:bg-white/16'
-                      }`}
-                    >
-                      {audioState.input?.muted ? 'Unmute' : 'Mute Mic'}
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={audioState.input?.volume ?? 100}
-                      onChange={async (e) => {
-                        const vol = Number(e.target.value);
-                        setAudioState((p) => ({ ...p, input: { ...p.input, volume: vol } }));
-                        await window.api.gameBarSetMicAudio({ volume: vol });
-                      }}
-                      className={`flex-1 gamebar-slider ${FOCUS_RING}`}
-                    />
-                    <span className="w-9 text-right text-xs font-mono tabular-nums">
-                      {audioState.input?.volume ?? 100}%
-                    </span>
-                  </div>
-                </section>
-
-                {/* Per-App WASAPI Audio Mixer */}
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#A6B0C3]">
-                      Mixer Aplikasi (WASAPI)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={refreshAudio}
-                      className={`text-[11px] font-semibold text-[#7AB0FF] hover:underline ${FOCUS_RING}`}
-                    >
-                      Segarkan
-                    </button>
-                  </div>
-                  {(audioState.sessions || []).length === 0 ? (
-                    <div className="text-xs text-[#64748B] py-5 text-center">
-                      Belum ada aplikasi yang memutar suara.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {audioState.sessions.map((sess) => (
-                        <div key={sess.pid} className="p-2.5 rounded-xl bg-black/25 border border-white/8 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold truncate">{sess.displayName || sess.processName}</div>
-                              <div className="text-[10px] font-mono text-[#8B98B0]">
-                                {sess.processName}.exe &bull; PID {sess.pid}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const nextMute = !sess.muted;
-                                setAudioState((p) => ({
-                                  ...p,
-                                  sessions: p.sessions.map((s) =>
-                                    s.pid === sess.pid ? { ...s, muted: nextMute } : s
-                                  ),
-                                }));
-                                await window.api.gameBarSetAppAudio({ pid: sess.pid, muted: nextMute });
-                              }}
-                              className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${FOCUS_RING} ${
-                                sess.muted
-                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
-                                  : 'bg-white/10 hover:bg-white/18 text-[#E2E8F0]'
-                              }`}
-                            >
-                              {sess.muted ? 'Muted' : 'Mute'}
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              value={sess.volume}
-                              onChange={async (e) => {
-                                const vol = Number(e.target.value);
-                                setAudioState((p) => ({
-                                  ...p,
-                                  sessions: p.sessions.map((s) => (s.pid === sess.pid ? { ...s, volume: vol } : s)),
-                                }));
-                                await window.api.gameBarSetAppAudio({ pid: sess.pid, volume: vol });
-                              }}
-                              className={`flex-1 gamebar-slider ${FOCUS_RING}`}
-                            />
-                            <span className="w-8 text-right text-[11px] font-mono tabular-nums">{sess.volume}%</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {activeTab === 'capture' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.api
-                          .captureTakeScreenshot({ gameName: state.activeGame?.name || 'Desktop' })
-                          .then(refreshCaptures)
-                      }
-                      className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] ${FOCUS_RING}`}
-                    >
-                      <CameraIcon className="w-3.5 h-3.5" />
-                      Screenshot
-                    </button>
-                    <button
-                      type="button"
-                      onClick={isRecording ? handleStopRecording : handleStartRecording}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold ${FOCUS_RING} ${
-                        isRecording
-                          ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                          : 'bg-white/10 hover:bg-white/18 text-[#F3F5F9]'
-                      }`}
-                    >
-                      {isRecording ? `Stop (${formatDurationClock(recSeconds)})` : '● Rekam Video'}
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleToggleReplay}
-                      className={`flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-semibold border ${FOCUS_RING} ${
-                        replayArmed
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                          : 'bg-white/8 hover:bg-white/14 border-white/12 text-[#CBD5E1]'
-                      }`}
-                    >
-                      {replayArmed ? 'Replay: Aktif' : 'Aktifkan Replay'}
-                    </button>
-                    {replayArmed && (
                       <button
                         type="button"
-                        disabled={replayBusy}
-                        onClick={handleSaveReplay}
-                        className={`flex-1 py-1.5 px-2.5 rounded-xl bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/60 text-[11px] font-bold text-[#E8DCFF] ${FOCUS_RING}`}
+                        onClick={async () => {
+                          const updated = await window.api.gameBarUpdateHudConfig({
+                            gameBarHudLayout: {},
+                          });
+                          if (updated) setState((p) => ({ ...p, settings: updated }));
+                          showBarToast('Posisi HUD Direset', 'Semua widget kembali ke posisi awal.', true);
+                        }}
+                        className="gb-focus h-10 px-2.5 rounded-[8px] bg-[#041000]/65 hover:border-[#D8FF3D]/45 border border-white/10 text-xs font-semibold text-[#DCEBD2]"
                       >
-                        {replayBusy ? 'Menyimpan...' : 'Simpan Klip'}
+                        Reset Posisi
                       </button>
-                    )}
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => window.api.captureOpenFolder()}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-[11px] font-semibold ${FOCUS_RING}`}
-                    >
-                      <FolderIcon className="w-3.5 h-3.5" />
-                      Folder
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[#CBD5E1]">
-                    <div className="flex items-center gap-3">
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={recSystemAudio}
-                          onChange={(e) => setRecSystemAudio(e.target.checked)}
-                          className="accent-[#D8FF3D]"
-                        />
-                        Audio
-                      </label>
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={recMicAudio}
-                          onChange={(e) => setRecMicAudio(e.target.checked)}
-                          className="accent-[#D8FF3D]"
-                        />
-                        Mic
-                      </label>
-                    </div>
-                    <select
-                      value={String(state.settings?.replayDurationSec || 30)}
-                      onChange={async (e) => {
+                      onClick={async () => {
+                        const nextVal = !(state.settings?.gameBarHudClickThrough !== false);
                         const updated = await window.api.gameBarUpdateHudConfig({
-                          replayDurationSec: Number(e.target.value),
+                          gameBarHudClickThrough: nextVal,
                         });
                         if (updated) setState((p) => ({ ...p, settings: updated }));
                       }}
-                      className={`px-2 py-1 rounded-lg bg-[#041000] border border-white/14 text-[11px] text-white ${FOCUS_RING}`}
+                      className="gb-focus w-full h-10 px-3 rounded-[8px] bg-[#041000]/65 border border-white/10 flex items-center justify-between text-xs font-semibold text-white"
                     >
-                      <option value="30">Replay 30s</option>
-                      <option value="60">Replay 60s</option>
-                      <option value="120">Replay 120s</option>
-                    </select>
-                  </div>
-                </section>
-
-                {/* 2-Column Captures Gallery */}
-                {captures.length === 0 ? (
-                  <div className="p-6 rounded-2xl bg-white/[0.03] border border-dashed border-white/12 text-center text-xs text-[#8B98B0]">
-                    Belum ada screenshot atau rekaman. Tekan <code className="text-[#7AB0FF]">Ctrl+Shift+S</code> kapan
-                    saja untuk ambil screenshot.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {captures.map((item) => (
-                      <div
-                        key={item.filename}
-                        className="rounded-xl bg-black/30 border border-white/10 overflow-hidden flex flex-col"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setPreviewItem(item)}
-                          className={`relative aspect-video bg-black flex items-center justify-center overflow-hidden ${FOCUS_RING}`}
-                        >
-                          {item.type === 'image' ? (
-                            <img
-                              src={item.url}
-                              alt={item.filename}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <video src={item.url} className="w-full h-full object-cover" preload="metadata" muted />
-                          )}
-                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold uppercase">
-                            {item.type === 'image' ? 'PNG' : 'VIDEO'}
-                          </span>
-                        </button>
-                        <div className="p-2 space-y-1.5">
-                          {renamingFile === item.filename ? (
-                            <div className="flex gap-1">
-                              <input
-                                type="text"
-                                value={renameDraft}
-                                onChange={(e) => setRenameDraft(e.target.value)}
-                                className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#041000] border border-white/15 text-[11px] text-white"
-                              />
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const res = await window.api.captureRename({
-                                    filename: item.filename,
-                                    newName: renameDraft,
-                                  });
-                                  setRenamingFile('');
-                                  if (res?.ok) refreshCaptures();
-                                  else showBarToast('Gagal Rename', res?.error || '', false);
-                                }}
-                                className="px-1.5 py-0.5 rounded bg-[#D8FF3D] text-[#071801] text-[10px] font-extrabold"
-                              >
-                                OK
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="text-[11px] font-semibold truncate" title={item.filename}>
-                              {item.filename}
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between text-[10px] text-[#8B98B0]">
-                            <span>{formatBytesShort(item.sizeBytes)}</span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRenamingFile(item.filename);
-                                  setRenameDraft(item.filename.replace(/\.[^.]+$/, ''));
-                                }}
-                                className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/16 text-[#CBD5E1]"
-                              >
-                                Nama
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => window.api.captureReveal(item.filename)}
-                                className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/16 text-[#CBD5E1]"
-                              >
-                                Cek
-                              </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await window.api.captureDelete(item.filename);
-                                  refreshCaptures();
-                                }}
-                                className="p-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300"
-                                title="Hapus"
-                              >
-                                <TrashIcon className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                      <span>HUD Tembus Klik</span>
+                      <span className="unr-kicker text-[7px] text-[#D8FF3D]">
+                        {state.settings?.gameBarHudClickThrough !== false ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
                   </div>
                 )}
               </div>
-            )}
 
-            {activeTab === 'perf' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]">
-                    Telemetri Real-Time (Non-Injeksi)
+              {/* Accordion 2: Quick Launch Switcher */}
+              <div className="rounded-[10px] bg-[#0D2405]/65 border border-white/10 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setQuickLaunchOpen((o) => !o)}
+                  aria-expanded={quickLaunchOpen}
+                  className="gb-focus w-full h-11 px-3 flex items-center justify-between text-xs font-bold text-white hover:bg-white/5 transition"
+                >
+                  <span>Ganti Game Cepat</span>
+                  <span className="inline-flex items-center gap-2 text-[11px] text-[#D8FF3D]">
+                    {quickLaunchGames.length} game
+                    <span>{quickLaunchOpen ? '▾' : '▸'}</span>
                   </span>
+                </button>
+
+                {quickLaunchOpen && (
+                  <div className="p-3 pt-1 space-y-2 border-t border-white/8">
+                    {quickLaunchGames.length === 0 ? (
+                      <div className="text-xs text-[#DCEBD2]/60 py-1">Belum ada game lain di library.</div>
+                    ) : (
+                      quickLaunchGames.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={async () => {
+                            window.api.gameBarClose();
+                            await window.api.launchGame(g.id);
+                          }}
+                          className="gb-focus w-full h-11 px-3 rounded-[8px] bg-[#041000]/65 hover:border-[#D8FF3D]/60 border border-white/10 flex items-center justify-between gap-2 text-left transition"
+                        >
+                          <span className="text-xs font-semibold text-white truncate">{g.name}</span>
+                          <span className="px-2.5 py-1 rounded-md bg-[#D8FF3D] text-[10px] font-extrabold text-[#071801] shrink-0">
+                            Main
+                          </span>
+                        </button>
+                      ))
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => window.api.gameBarOpenMainLauncher({ enterBigPicture: true })}
+                      className="gb-focus w-full h-10 px-3 rounded-[8px] bg-[#D8FF3D]/14 hover:bg-[#D8FF3D]/24 border border-[#D8FF3D]/45 text-xs font-bold text-[#D8FF3D] flex items-center justify-center gap-2"
+                    >
+                      <GamepadIcon className="w-4 h-4" />
+                      <span>Buka Mode Konsol Penuh</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'ai' && (
+            <div key="tab-ai" className="gb-tab-enter flex-1 min-h-0 flex flex-col">
+              {/* Sub-Pill Bar + Baca State Game Toggle */}
+              <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-[#041000]/35">
+                <div className="flex items-center gap-1 p-1 rounded-[9px] bg-[#041000]/75 border border-white/10">
+                  {aiEnabled && (
                   <button
                     type="button"
-                    onClick={() => togglePin('performance')}
-                    className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${FOCUS_RING} ${
-                      pinned.performance
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                        : 'bg-white/8 hover:bg-white/14 border-white/12 text-[#CBD5E1]'
+                    data-gb-primary={aiSub === 'chat' ? 'true' : undefined}
+                    onClick={() => setAiSub('chat')}
+                    className={`gb-focus h-8 px-3 rounded-[7px] text-xs font-bold transition ${
+                      aiSub === 'chat'
+                        ? 'bg-[#D8FF3D] text-[#071801]'
+                        : 'text-[#DCEBD2]/75 hover:text-white'
                     }`}
                   >
-                    {pinned.performance ? 'HUD Di-Pin ✓' : 'Pin HUD'}
+                    Chat AI
                   </button>
-                </div>
-
-                {/* 2x2 KPI Bento Cards */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                  <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#D8FF3D]">
-                    <div className="unr-kicker text-[7px] text-[#DCEBD2]/65">CPU</div>
-                    <div className="unr-terminal text-[22px] leading-tight text-[#D8FF3D] tabular-nums">
-                      {perf?.cpuPercent ?? '--'}%
-                    </div>
-                    <Sparkline values={perfHistory.cpu} color="#D8FF3D" />
-                  </div>
-                  <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#2FA8FF]">
-                    <div className="unr-kicker text-[7px] text-[#DCEBD2]/65">GPU &amp; SUHU</div>
-                    <div className="unr-terminal text-[22px] leading-tight text-[#2FA8FF] tabular-nums truncate">
-                      {perf?.gpuPercent != null ? `${perf.gpuPercent}%` : 'N/A'}
-                      {perf?.gpuTempC != null ? ` · ${perf.gpuTempC}°C` : ''}
-                    </div>
-                    <Sparkline values={perfHistory.gpu} color="#2FA8FF" />
-                  </div>
-                  <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#884CFA]">
-                    <div className="unr-kicker text-[7px] text-[#DCEBD2]/65">RAM &amp; VRAM</div>
-                    <div className="unr-terminal text-[20px] leading-tight text-[#D7C2FF] tabular-nums">
-                      {perf ? `${perf.ramUsedGb}/${perf.ramTotalGb} GB` : '--'}
-                    </div>
-                    <div className="unr-terminal text-[15px] text-[#DCEBD2]/65">
-                      VRAM: {perf?.vramUsedGb != null ? `${perf.vramUsedGb}/${perf.vramTotalGb}G` : 'N/A'}
-                    </div>
-                    <Sparkline values={perfHistory.ram} color="#884CFA" />
-                  </div>
-                  <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#FFB020]">
-                    <div className="unr-kicker text-[7px] text-[#DCEBD2]/65">FPS (DWM)</div>
-                    <div className="unr-terminal text-[22px] leading-tight text-[#FFB020] tabular-nums">
-                      {perf?.fps != null ? `${perf.fps} FPS` : perf?.refreshHz ? `${perf.refreshHz}Hz` : '--'}
-                    </div>
-                    <div className="unr-terminal text-[15px] text-[#DCEBD2]/65">
-                      {perf?.frameTimeMs != null ? `${perf.frameTimeMs} ms` : 'Anti-cheat safe'}
-                    </div>
-                    <Sparkline values={perfHistory.fps} color="#FFB020" max={Math.max(120, perf?.refreshHz || 144)} />
-                  </div>
-                </div>
-
-                {/* Background Processes */}
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#A6B0C3]">
-                      Proses Pemakan RAM
-                    </span>
-                    <button
-                      type="button"
-                      disabled={procLoading}
-                      onClick={refreshProcesses}
-                      className={`text-[11px] font-semibold text-[#7AB0FF] hover:underline ${FOCUS_RING}`}
-                    >
-                      {procLoading ? 'Memuat...' : 'Segarkan'}
-                    </button>
-                  </div>
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto gamebar-scroll pr-1">
-                    {processes.map((proc) => (
-                      <div
-                        key={proc.pid}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/8 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-semibold truncate text-[11px]">{proc.name}.exe</div>
-                          <div className="text-[10px] font-mono text-[#8B98B0]">
-                            {proc.ramMb} MB &bull; CPU {proc.cpuSec}s
-                          </div>
-                        </div>
-                        {proc.protected ? (
-                          <span className="px-2 py-0.5 rounded-lg bg-white/6 text-[10px] text-[#64748B] shrink-0">
-                            Sistem
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await window.api.gameBarKillProcess({ pid: proc.pid, name: proc.name });
-                              showBarToast(
-                                res?.ok ? 'Proses Ditutup' : 'Gagal',
-                                res?.message || res?.error || '',
-                                Boolean(res?.ok)
-                              );
-                              if (res?.ok) refreshProcesses();
-                            }}
-                            className={`px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/35 text-[10px] font-semibold text-rose-200 shrink-0 ${FOCUS_RING}`}
-                          >
-                            Tutup
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {activeTab === 'system' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]">
-                    Kecerahan &amp; Power Plan
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs">
-                      <span>Kecerahan Layar</span>
-                      <span className="font-mono text-[#7AB0FF]">
-                        {sysSettings.brightness?.supported ? `${sysSettings.brightness.level}%` : 'Monitor Eksternal'}
-                      </span>
-                    </div>
-                    {sysSettings.brightness?.supported ? (
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={sysSettings.brightness.level}
-                        onChange={async (e) => {
-                          const level = Number(e.target.value);
-                          setSysSettings((p) => ({ ...p, brightness: { ...p.brightness, level } }));
-                          await window.api.gameBarSetBrightness(level);
-                        }}
-                        className={`w-full gamebar-slider ${FOCUS_RING}`}
-                      />
-                    ) : (
-                      <p className="text-[11px] text-[#8B98B0]">
-                        Monitor desktop ini tidak mengekspos kontrol kecerahan WMI/DDC.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-[#CBD5E1]">Windows Power Plan</div>
-                    {sysSettings.powerPlans.map((plan) => (
-                      <button
-                        key={plan.guid}
-                        type="button"
-                        onClick={async () => {
-                          const res = await window.api.gameBarSetPowerPlan(plan.guid);
-                          if (res?.ok) setSysSettings((p) => ({ ...p, powerPlans: res.powerPlans }));
-                        }}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-medium transition ${FOCUS_RING} ${
-                          plan.active
-                            ? 'bg-[#D8FF3D]/20 border-[#D8FF3D] text-white'
-                            : 'bg-black/25 border-white/10 text-[#DCEBD2] hover:bg-white/10'
-                        }`}
-                      >
-                        <span className="truncate">{plan.name}</span>
-                        {plan.active && <span className="text-[10px] font-bold text-[#D8FF3D]">AKTIF</span>}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#34D399]">
-                    Mode Fokus &amp; Display
-                  </div>
-
-                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-black/25 border border-white/8 cursor-pointer gap-2">
-                    <div>
-                      <div className="text-xs font-bold">Do Not Disturb</div>
-                      <div className="text-[10px] text-[#8B98B0]">Matikan toast notifikasi Windows</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(sysSettings.dndEnabled)}
-                      onChange={async (e) => {
-                        const res = await window.api.gameBarSetDoNotDisturb(e.target.checked);
-                        if (res?.ok) setSysSettings((p) => ({ ...p, dndEnabled: res.dndEnabled }));
-                      }}
-                      className="w-4 h-4 accent-[#D8FF3D]"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-black/25 border border-white/8 cursor-pointer gap-2">
-                    <div>
-                      <div className="text-xs font-bold">Windows Game Mode</div>
-                      <div className="text-[10px] text-[#8B98B0]">Prioritaskan proses game aktif</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(sysSettings.gameModeEnabled)}
-                      onChange={async (e) => {
-                        const res = await window.api.gameBarSetWindowsGameMode(e.target.checked);
-                        if (res?.ok) setSysSettings((p) => ({ ...p, gameModeEnabled: res.gameModeEnabled }));
-                      }}
-                      className="w-4 h-4 accent-[#D8FF3D]"
-                    />
-                  </label>
-
-                  {sysSettings.display && (
-                    <div className="p-2.5 rounded-xl bg-black/25 border border-white/8 text-[11px] font-mono text-[#A6B0C3]">
-                      {sysSettings.display.width}×{sysSettings.display.height} @ {sysSettings.display.refreshRateHz}Hz
-                      {' '}• {Math.round((sysSettings.display.scaleFactor || 1) * 100)}%
-                    </div>
                   )}
-
                   <button
                     type="button"
-                    onClick={() => {
-                      window.api.gameBarOpenMainLauncher({ enterBigPicture: false });
-                      window.api.overlayOpenSettings();
-                    }}
-                    className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-xs font-semibold ${FOCUS_RING}`}
+                    data-gb-primary={aiSub === 'notes' ? 'true' : undefined}
+                    onClick={() => setAiSub('notes')}
+                    className={`gb-focus h-8 px-3 rounded-[7px] text-xs font-bold transition ${
+                      aiSub === 'notes'
+                        ? 'bg-[#D8FF3D] text-[#071801]'
+                        : 'text-[#DCEBD2]/75 hover:text-white'
+                    }`}
                   >
-                    <SettingsIcon className="w-3.5 h-3.5" />
-                    Pengaturan Lengkap Launcher
+                    Catatan &amp; Lore
                   </button>
-                </section>
-              </div>
-            )}
+                </div>
 
-            {activeTab === 'ai' && (
-              <div className="flex-1 min-h-0 flex">
-                <AiCompanionDrawer
-                  open
-                  embedded
-                  activeGame={state.activeGame}
-                  games={state.games}
-                  settings={state.settings}
-                  initialCapture={aiCapture}
-                  initialPrompt={aiPrompt}
-                  initialDocumentMode={aiDocumentMode}
-                  onConsumeInitial={() => {
-                    setAiCapture(null);
-                    setAiPrompt('');
-                    setAiDocumentMode('');
-                  }}
-                  onClose={() => window.api.gameBarClose()}
-                  onOpenSettingsAi={() => window.api.overlayOpenSettings()}
-                  onGamesUpdated={(updated) => setState((p) => ({ ...p, games: updated }))}
-                  onSettingsUpdated={(updated) => setState((p) => ({ ...p, settings: updated }))}
-                  onLaunchGame={(id) => {
-                    window.api.gameBarClose();
-                    window.api.launchGame(id);
-                  }}
-                  onToast={(msg, type) => showBarToast('AI Companion', msg, type !== 'error')}
-                />
-              </div>
-            )}
-
-            {activeTab === 'map' && state.open && (
-              <div className="flex-1 min-h-0 flex">
-                <InteractiveMapPanel
-                  compact
-                  gameId={state.activeGame?.id || 'global'}
-                  gameName={state.activeGame?.name || 'Umum'}
-                  pinnedMiniMap={Boolean(pinned.minimap)}
-                  onTogglePinMiniMap={() => togglePin('minimap')}
-                  onAskAiFindMap={(name, intent) => {
-                    setAiPrompt(
-                      intent === 'native'
-                        ? `Scan folder instalasi/save game "${name}" menggunakan tool scan_game_files / read_file atau REA untuk mengekstrak koordinat marker/peta lokal, lalu susun blok gc-action save_native_map_pack agar launcher dapat merakit Peta Native offline.`
-                        : `Carikan URL peta interaktif web terbaik yang gratis untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan.`
-                    );
-                    setActiveTab('ai');
-                  }}
-                />
-              </div>
-            )}
-
-            {activeTab === 'notes' && (
-              <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]">
-                      Timer &amp; Pengingat Istirahat
+                {state.activeGame && (
+                  liveStateBlocked ? (
+                    <span
+                      title={safetyVerdict?.reasons?.join(' • ') || 'Dikunci untuk game online / anti-cheat'}
+                      className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[8px] bg-black/35 border border-white/10 text-[11px] font-semibold text-[#DCEBD2]/45"
+                    >
+                      <ShieldIcon className="w-3.5 h-3.5" />
+                      <span>Terkunci</span>
                     </span>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => togglePin('clock')}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${FOCUS_RING} ${
-                        pinned.clock
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                          : 'bg-white/8 border-white/12 text-[#CBD5E1]'
+                      onClick={toggleLiveStateReader}
+                      className={`gb-focus inline-flex items-center gap-1.5 px-2.5 h-8 rounded-[8px] border text-[11px] font-bold transition ${
+                        liveStateEnabled
+                          ? 'bg-[#D8FF3D]/16 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                          : 'bg-[#0D2405]/75 border-white/12 text-[#DCEBD2]'
                       }`}
                     >
-                      {pinned.clock ? 'Di-Pin ✓' : 'Pin'}
+                      <ShieldIcon className="w-3.5 h-3.5" />
+                      <span>State: {liveStateEnabled ? 'ON' : 'OFF'}</span>
                     </button>
+                  )
+                )}
+              </div>
+
+              {liveStateEnabled && (
+                <div className="px-3.5 py-2 border-b border-white/10 bg-[#0D2405]/60 flex items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    {stateAnalysisMsg ? (
+                      <div className="text-[11px] font-semibold text-[#D8FF3D] truncate">{stateAnalysisMsg}</div>
+                    ) : liveGameState?.ok ? (
+                      <div className="unr-terminal text-[16px] leading-tight text-[#D8FF3D] truncate">
+                        {liveGameState.summaryLine}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-[#DCEBD2]/75">Pembaca state offline siap.</div>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-black/30 border border-white/8">
-                    <span className="text-xs text-[#8B98B0]">Durasi Sesi</span>
-                    <span className="text-xl font-bold font-mono text-[#F3F5F9] tabular-nums">
-                      {formatDurationClock(sessionSec)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-[#CBD5E1]">Pengingat</span>
-                    <select
-                      value={String(state.settings?.breakReminderMinutes || 0)}
-                      onChange={async (e) => {
+                  {aiEnabled && !stateAnalysisMsg && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setStateAnalysisMsg('Menjalankan analisa Deep REA...');
+                        try {
+                          const aRes = await window.api.analyzeGameState(state.activeGame.id, { mode: 'deep_rea' });
+                          if (aRes?.ok && aRes.state) {
+                            setLiveGameState(aRes.state);
+                            showBarToast('Deep REA Selesai', aRes.state.summaryLine, true);
+                          } else if (aRes?.error) {
+                            showBarToast('Info Deep REA', aRes.error, false);
+                          }
+                        } finally {
+                          setStateAnalysisMsg('');
+                        }
+                      }}
+                      className="gb-focus shrink-0 px-2.5 h-7 rounded-[7px] bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[11px] font-bold text-[#EFE6FF]"
+                    >
+                      Deep REA
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {aiEnabled && aiSub === 'chat' ? (
+                <div className="flex-1 min-h-0 flex">
+                  <AiCompanionDrawer
+                    open={state.open}
+                    embedded
+                    activeGame={state.activeGame}
+                    games={state.games}
+                    settings={state.settings}
+                    initialCapture={aiCapture}
+                    initialPrompt={aiPrompt}
+                    initialDocumentMode={aiDocumentMode}
+                    onConsumeInitial={() => {
+                      setAiCapture(null);
+                      setAiPrompt('');
+                      setAiDocumentMode('');
+                    }}
+                    onClose={() => window.api.gameBarClose()}
+                    onOpenSettingsAi={() => window.api.overlayOpenSettings()}
+                    onGamesUpdated={(updated) => setState((p) => ({ ...p, games: updated }))}
+                    onSettingsUpdated={(updated) => setState((p) => ({ ...p, settings: updated }))}
+                    onLaunchGame={(id) => {
+                      window.api.gameBarClose();
+                      window.api.launchGame(id);
+                    }}
+                    onToast={(msg, type) => showBarToast('AI Companion', msg, type !== 'error')}
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+                  {/* Session & Break Timer */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">Timer &amp; Pengingat Istirahat</span>
+                      <button
+                        type="button"
+                        onClick={() => togglePin('clock')}
+                        className={`gb-focus px-2.5 h-7 rounded-[7px] text-[11px] font-bold border ${
+                          pinned.clock
+                            ? 'bg-[#D8FF3D]/18 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                            : 'bg-[#041000]/65 border-white/12 text-[#DCEBD2]'
+                        }`}
+                      >
+                        {pinned.clock ? 'Di-Pin ✓' : 'Pin Jam'}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between px-3 py-2 rounded-[8px] bg-[#041000]/70 border border-white/10">
+                      <span className="text-xs text-[#DCEBD2]/75">Durasi Sesi</span>
+                      <span className="unr-terminal text-[22px] leading-none text-[#D8FF3D] tabular-nums">
+                        {formatDurationClock(sessionSec)}
+                      </span>
+                    </div>
+                    <CycleButton
+                      label="Pengingat"
+                      valueLabel={breakLabel}
+                      onCycle={async (dir) => {
+                        const cur = BREAK_OPTIONS.findIndex(
+                          (b) => b.value === Number(state.settings?.breakReminderMinutes || 0)
+                        );
+                        const next = BREAK_OPTIONS[(cur + dir + BREAK_OPTIONS.length) % BREAK_OPTIONS.length];
                         const updated = await window.api.gameBarUpdateHudConfig({
-                          breakReminderMinutes: Number(e.target.value),
+                          breakReminderMinutes: next.value,
                         });
                         if (updated) setState((p) => ({ ...p, settings: updated }));
                       }}
-                      className={`px-2.5 py-1.5 rounded-xl bg-[#041000] border border-white/15 text-xs text-white ${FOCUS_RING}`}
-                    >
-                      <option value="0">Nonaktif</option>
-                      <option value="30">Tiap 30 menit</option>
-                      <option value="45">Tiap 45 menit</option>
-                      <option value="60">Tiap 60 menit</option>
-                      <option value="90">Tiap 90 menit</option>
-                    </select>
-                  </div>
-                </section>
+                    />
+                  </section>
 
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#34D399] truncate">
-                      Catatan: {state.activeGame?.name || 'Umum'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => togglePin('notes')}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${FOCUS_RING} ${
-                        pinned.notes
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                          : 'bg-white/8 border-white/12 text-[#CBD5E1]'
-                      }`}
-                    >
-                      {pinned.notes ? 'Di-Pin ✓' : 'Pin'}
-                    </button>
-                  </div>
+                  {/* Notes & Checklist */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white truncate">
+                        Catatan: {state.activeGame?.name || 'Umum'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => togglePin('notes')}
+                        className={`gb-focus px-2.5 h-7 rounded-[7px] text-[11px] font-bold border shrink-0 ${
+                          pinned.notes
+                            ? 'bg-[#D8FF3D]/18 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                            : 'bg-[#041000]/65 border-white/12 text-[#DCEBD2]'
+                        }`}
+                      >
+                        {pinned.notes ? 'Di-Pin ✓' : 'Pin Catatan'}
+                      </button>
+                    </div>
 
-                  <textarea
-                    rows={4}
-                    value={notes.text || ''}
-                    onChange={(e) => persistNotes({ ...notes, text: e.target.value })}
-                    placeholder="Kode brankas, build, puzzle, atau progress quest..."
-                    className="w-full px-3 py-2 rounded-xl bg-[#041000] border border-white/12 text-xs text-white placeholder-[#DCEBD2]/45 focus:outline-none focus:border-[#D8FF3D] resize-none"
-                  />
+                    <textarea
+                      rows={3}
+                      value={notes.text || ''}
+                      onChange={(e) => persistNotes({ ...notes, text: e.target.value })}
+                      placeholder="Kode brankas, build, puzzle, atau progress quest..."
+                      className="gb-focus w-full px-3 py-2 rounded-[8px] bg-[#041000]/75 border border-white/12 text-xs text-white placeholder-[#DCEBD2]/45 resize-none"
+                    />
 
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={newCheckText}
-                      onChange={(e) => setNewCheckText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newCheckText.trim()) {
-                          e.preventDefault();
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCheckText}
+                        onChange={(e) => setNewCheckText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && newCheckText.trim()) {
+                            e.preventDefault();
+                            const nextList = [
+                              ...(notes.checklist || []),
+                              { id: `chk-${Date.now()}`, text: newCheckText.trim(), done: false },
+                            ];
+                            setNewCheckText('');
+                            persistNotes({ ...notes, checklist: nextList });
+                          }
+                        }}
+                        placeholder="Tambah checklist..."
+                        className="gb-focus flex-1 min-w-0 h-10 px-3 rounded-[8px] bg-[#041000]/75 border border-white/12 text-xs text-white placeholder-[#DCEBD2]/45"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newCheckText.trim()) return;
                           const nextList = [
                             ...(notes.checklist || []),
                             { id: `chk-${Date.now()}`, text: newCheckText.trim(), done: false },
                           ];
                           setNewCheckText('');
                           persistNotes({ ...notes, checklist: nextList });
-                        }
-                      }}
-                      placeholder="Tambah checklist..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#041000] border border-white/12 text-xs text-white"
-                    />
+                        }}
+                        className="gb-focus w-11 h-10 rounded-[8px] bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801]"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    {(notes.checklist || []).length > 0 && (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto gamebar-scroll">
+                        {notes.checklist.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 px-2.5 h-10 rounded-[8px] bg-[#041000]/65 border border-white/10 text-xs"
+                          >
+                            <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(item.done)}
+                                onChange={() => {
+                                  const nextList = notes.checklist.map((c) =>
+                                    c.id === item.id ? { ...c, done: !c.done } : c
+                                  );
+                                  persistNotes({ ...notes, checklist: nextList });
+                                }}
+                                className="gb-focus w-4 h-4 accent-[#D8FF3D]"
+                              />
+                              <span className={item.done ? 'line-through text-[#DCEBD2]/45 truncate' : 'text-white truncate'}>
+                                {item.text}
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextList = notes.checklist.filter((c) => c.id !== item.id);
+                                persistNotes({ ...notes, checklist: nextList });
+                              }}
+                              aria-label="Hapus item"
+                              className="gb-focus w-8 h-8 rounded-md text-[#DCEBD2]/65 hover:text-[#FF8E8E] flex items-center justify-center"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Lore Archive */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#D7C2FF]">
+                        Arsip Bacaan / Lore ({loreEntries.length})
+                      </span>
+                      <span className="font-mono text-[10px] text-[#D8FF3D]">Ctrl+Shift+B</span>
+                    </div>
+                    {loreEntries.length === 0 ? (
+                      <div className="text-xs text-[#DCEBD2]/65">
+                        Belum ada buku/surat tersimpan. Gunakan tombol Baca Buku di tab Aksi untuk menerjemahkan otomatis.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto gamebar-scroll">
+                        {loreEntries.map((entry) => (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            onClick={() => setReaderLoreEntry(entry)}
+                            className="gb-focus w-full text-left px-3 py-2 rounded-[8px] bg-[#041000]/65 hover:border-[#884CFA]/60 border border-white/10 transition"
+                          >
+                            <div className="text-xs font-bold text-white truncate">{entry.title}</div>
+                            <div className="text-[11px] text-[#DCEBD2]/65 truncate mt-0.5">
+                              {entry.summary || entry.content.replace(/^#+\s*/gm, '').slice(0, 80)}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'map' && state.open && (
+            <div key="tab-map" className="gb-tab-enter flex-1 min-h-0 flex">
+              <InteractiveMapPanel
+                compact
+                gameId={state.activeGame?.id || 'global'}
+                gameName={state.activeGame?.name || 'Umum'}
+                pinnedMiniMap={Boolean(pinned.minimap)}
+                onTogglePinMiniMap={() => togglePin('minimap')}
+                onAskAiFindMap={aiEnabled ? (name, intent, targetUrl) => {
+                  setAiPrompt(
+                    intent === 'import_web' && targetUrl
+                      ? `Inspeksi peta web "${targetUrl}" untuk game "${name}" menggunakan tool inspect_web_map (dan endpoint JSON/GeoJSON open-source yang ditemukan). Lalu susun blok gc-action import_native_map_recipe agar launcher mengimpornya menjadi Peta Native offline. Jika situs terproteksi Cloudflare/komersial, sarankan tetap memakai mode Peta Web (set_game_map).`
+                      : intent === 'native'
+                        ? `Carikan peta web open-source untuk game "${name}" lalu inspeksi endpoint JSON/tile-nya dengan inspect_web_map dan susun gc-action import_native_map_recipe; atau jika tidak ada peta web open-source, scan folder instalasi/save game "${name}" menggunakan scan_game_files / read_file untuk merakit gc-action save_native_map_pack.`
+                        : `Carikan URL peta interaktif web terbaik yang gratis untuk game "${name}" menggunakan search_game_wiki bila perlu, lalu sertakan blok gc-action set_game_map agar saya bisa langsung simpan.`
+                  );
+                  setAiSub('chat');
+                  setActiveTab('ai');
+                } : undefined}
+              />
+            </div>
+          )}
+
+          {activeTab === 'system' && (
+            <div key="tab-system" className="gb-tab-enter flex-1 min-h-0 flex flex-col">
+              {/* 4 Sub-Section Pills */}
+              <div className="px-3.5 py-2.5 border-b border-white/10 shrink-0 bg-[#041000]/35">
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-[9px] bg-[#041000]/75 border border-white/10">
+                  {SYSTEM_SUBTABS.map((st) => {
+                    const active = sysSub === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setSysSub(st.id)}
+                        className={`gb-focus h-8 rounded-[7px] text-xs font-bold transition ${
+                          active
+                            ? 'bg-[#D8FF3D] text-[#071801]'
+                            : 'text-[#DCEBD2]/75 hover:text-white'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {sysSub === 'perf' && (
+                <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#DCEBD2]/80">Telemetri Real-Time</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!newCheckText.trim()) return;
-                        const nextList = [
-                          ...(notes.checklist || []),
-                          { id: `chk-${Date.now()}`, text: newCheckText.trim(), done: false },
-                        ];
-                        setNewCheckText('');
-                        persistNotes({ ...notes, checklist: nextList });
-                      }}
-                      className={`px-3 py-1.5 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] ${FOCUS_RING}`}
+                      data-gb-primary="true"
+                      onClick={() => togglePin('performance')}
+                      className={`gb-focus h-9 px-3 rounded-[8px] text-xs font-bold border transition ${
+                        pinned.performance
+                          ? 'bg-[#D8FF3D]/18 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                          : 'bg-[#0D2405]/70 hover:border-[#D8FF3D]/55 border-white/12 text-white'
+                      }`}
                     >
-                      +
+                      {pinned.performance ? 'HUD Di-Pin ✓' : 'Pin HUD FPS'}
                     </button>
                   </div>
 
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto gamebar-scroll">
-                    {(notes.checklist || []).map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/8 text-xs"
+                  {/* 2x2 KPI Bento */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#D8FF3D]">
+                      <div className="unr-kicker text-[6.5px] text-[#DCEBD2]/65">CPU</div>
+                      <div className="unr-terminal text-[22px] leading-tight text-[#D8FF3D] tabular-nums">
+                        {perf?.cpuPercent ?? '--'}%
+                      </div>
+                      <Sparkline values={perfHistory.cpu} color="#D8FF3D" />
+                    </div>
+                    <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#2FA8FF]">
+                      <div className="unr-kicker text-[6.5px] text-[#DCEBD2]/65">GPU &amp; SUHU</div>
+                      <div className="unr-terminal text-[22px] leading-tight text-[#2FA8FF] tabular-nums truncate">
+                        {perf?.gpuPercent != null ? `${perf.gpuPercent}%` : 'N/A'}
+                        {perf?.gpuTempC != null ? ` · ${perf.gpuTempC}°C` : ''}
+                      </div>
+                      <Sparkline values={perfHistory.gpu} color="#2FA8FF" />
+                    </div>
+                    <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#884CFA]">
+                      <div className="unr-kicker text-[6.5px] text-[#DCEBD2]/65">RAM &amp; VRAM</div>
+                      <div className="unr-terminal text-[20px] leading-tight text-[#D7C2FF] tabular-nums">
+                        {perf ? `${perf.ramUsedGb}/${perf.ramTotalGb} GB` : '--'}
+                      </div>
+                      <div className="unr-terminal text-[14px] text-[#DCEBD2]/65">
+                        VRAM: {perf?.vramUsedGb != null ? `${perf.vramUsedGb}/${perf.vramTotalGb}G` : 'N/A'}
+                      </div>
+                      <Sparkline values={perfHistory.ram} color="#884CFA" />
+                    </div>
+                    <div className="p-3 rounded-[10px] bg-[#0D2405]/70 border border-white/10 border-l-[3px] border-l-[#FFB020]">
+                      <div className="unr-kicker text-[6.5px] text-[#DCEBD2]/65">FPS (DWM)</div>
+                      <div className="unr-terminal text-[22px] leading-tight text-[#FFB020] tabular-nums">
+                        {perf?.fps != null ? `${perf.fps} FPS` : perf?.refreshHz ? `${perf.refreshHz}Hz` : '--'}
+                      </div>
+                      <div className="unr-terminal text-[14px] text-[#DCEBD2]/65">
+                        {perf?.frameTimeMs != null ? `${perf.frameTimeMs} ms` : 'Anti-cheat safe'}
+                      </div>
+                      <Sparkline values={perfHistory.fps} color="#FFB020" max={Math.max(120, perf?.refreshHz || 144)} />
+                    </div>
+                  </div>
+
+                  {/* Background Processes */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">Proses Pemakan RAM</span>
+                      <button
+                        type="button"
+                        disabled={procLoading}
+                        onClick={refreshProcesses}
+                        className="gb-focus h-8 px-2.5 rounded-[7px] bg-[#041000]/70 border border-white/10 text-xs font-semibold text-[#D8FF3D]"
                       >
-                        <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(item.done)}
-                            onChange={() => {
-                              const nextList = notes.checklist.map((c) =>
-                                c.id === item.id ? { ...c, done: !c.done } : c
-                              );
-                              persistNotes({ ...notes, checklist: nextList });
-                            }}
-                            className="accent-[#34D399]"
-                          />
-                          <span className={item.done ? 'line-through text-[#64748B] truncate' : 'truncate'}>
-                            {item.text}
-                          </span>
-                        </label>
+                        {procLoading ? 'Memuat...' : 'Segarkan'}
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto gamebar-scroll pr-1">
+                      {processes.map((proc) => (
+                        <div
+                          key={proc.pid}
+                          className="flex items-center justify-between gap-2 px-3 h-11 rounded-[8px] bg-[#041000]/65 border border-white/10 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-white truncate">{proc.name}.exe</div>
+                            <div className="text-[11px] font-mono text-[#DCEBD2]/65">
+                              {proc.ramMb} MB · CPU {proc.cpuSec}s
+                            </div>
+                          </div>
+                          {proc.protected ? (
+                            <span className="px-2.5 py-1 rounded-md bg-white/6 text-[10px] text-[#DCEBD2]/55 shrink-0">
+                              Sistem
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await window.api.gameBarKillProcess({ pid: proc.pid, name: proc.name });
+                                showBarToast(
+                                  res?.ok ? 'Proses Ditutup' : 'Gagal',
+                                  res?.message || res?.error || '',
+                                  Boolean(res?.ok)
+                                );
+                                if (res?.ok) refreshProcesses();
+                              }}
+                              className="gb-focus h-8 px-3 rounded-[7px] bg-[#FF3B3B]/18 hover:bg-[#FF3B3B]/35 border border-[#FF3B3B]/45 text-xs font-bold text-[#FFA8A8] shrink-0"
+                            >
+                              Tutup
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {sysSub === 'audio' && (
+                <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+                  {/* Master Output */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">Output Audio Utama</span>
+                      <button
+                        type="button"
+                        onClick={refreshAudio}
+                        aria-label="Segarkan Audio"
+                        className="gb-focus w-8 h-8 rounded-[7px] bg-[#041000]/70 border border-white/10 flex items-center justify-center text-[#DCEBD2] hover:text-[#D8FF3D]"
+                      >
+                        <RefreshIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <CycleButton
+                      valueLabel={outputDeviceName}
+                      disabled={(audioState.output?.devices || []).length <= 1}
+                      onCycle={cycleOutputDevice}
+                    />
+
+                    <div className="gb-slider-row p-2 rounded-[8px] bg-[#041000]/65 border border-white/10 flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        data-gb-primary="true"
+                        onClick={async () => {
+                          const res = await window.api.gameBarSetMasterAudio({ muted: !audioState.output?.muted });
+                          if (res?.ok) setAudioState(res);
+                        }}
+                        className="gb-focus h-9 px-3 rounded-[7px] bg-[#0D2405] border border-white/12 text-xs font-bold text-white shrink-0"
+                      >
+                        {audioState.output?.muted ? 'Unmute' : 'Mute'}
+                      </button>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        aria-label="Volume Output"
+                        value={audioState.output?.volume ?? 100}
+                        onChange={async (e) => {
+                          const vol = Number(e.target.value);
+                          setAudioState((p) => ({ ...p, output: { ...p.output, volume: vol } }));
+                          await window.api.gameBarSetMasterAudio({ volume: vol });
+                        }}
+                        className="flex-1 gamebar-slider gb-focus"
+                      />
+                      <span className="unr-terminal text-[17px] text-[#D8FF3D] w-11 text-right tabular-nums">
+                        {audioState.output?.volume ?? 100}%
+                      </span>
+                    </div>
+                  </section>
+
+                  {/* Input / Mic */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <span className="text-xs font-bold text-white block">Input Mikrofon</span>
+
+                    <CycleButton
+                      valueLabel={inputDeviceName}
+                      disabled={(audioState.input?.devices || []).length <= 1}
+                      onCycle={cycleInputDevice}
+                    />
+
+                    <div className="gb-slider-row p-2 rounded-[8px] bg-[#041000]/65 border border-white/10 flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleToggleMic}
+                        className={`gb-focus h-9 px-3 rounded-[7px] border text-xs font-bold shrink-0 ${
+                          audioState.input?.muted
+                            ? 'bg-[#FF3B3B]/22 border-[#FF3B3B] text-[#FFA8A8]'
+                            : 'bg-[#0D2405] border-white/12 text-white'
+                        }`}
+                      >
+                        {audioState.input?.muted ? 'Unmute' : 'Mute Mic'}
+                      </button>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        aria-label="Volume Mikrofon"
+                        value={audioState.input?.volume ?? 100}
+                        onChange={async (e) => {
+                          const vol = Number(e.target.value);
+                          setAudioState((p) => ({ ...p, input: { ...p.input, volume: vol } }));
+                          await window.api.gameBarSetMicAudio({ volume: vol });
+                        }}
+                        className="flex-1 gamebar-slider gb-focus"
+                      />
+                      <span className="unr-terminal text-[17px] text-[#D8FF3D] w-11 text-right tabular-nums">
+                        {audioState.input?.volume ?? 100}%
+                      </span>
+                    </div>
+                  </section>
+
+                  {/* Per-App WASAPI Mixer */}
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2">
+                    <span className="text-xs font-bold text-white block">Mixer Aplikasi (WASAPI)</span>
+                    {(audioState.sessions || []).length === 0 ? (
+                      <div className="text-xs text-[#DCEBD2]/60 py-4 text-center">
+                        Belum ada aplikasi yang memutar suara.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {audioState.sessions.map((sess) => (
+                          <div key={sess.pid} className="gb-slider-row p-2.5 rounded-[8px] bg-[#041000]/65 border border-white/10 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">
+                                  {sess.displayName || sess.processName}
+                                </div>
+                                <div className="text-[10px] font-mono text-[#DCEBD2]/60">
+                                  {sess.processName}.exe · PID {sess.pid}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextMute = !sess.muted;
+                                  setAudioState((p) => ({
+                                    ...p,
+                                    sessions: p.sessions.map((s) =>
+                                      s.pid === sess.pid ? { ...s, muted: nextMute } : s
+                                    ),
+                                  }));
+                                  await window.api.gameBarSetAppAudio({ pid: sess.pid, muted: nextMute });
+                                }}
+                                className={`gb-focus h-8 px-2.5 rounded-[7px] text-xs font-bold border ${
+                                  sess.muted
+                                    ? 'bg-[#FF3B3B]/22 text-[#FFA8A8] border-[#FF3B3B]/50'
+                                    : 'bg-[#0D2405] border-white/12 text-white'
+                                }`}
+                              >
+                                {sess.muted ? 'Muted' : 'Mute'}
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                aria-label={`Volume ${sess.displayName || sess.processName}`}
+                                value={sess.volume}
+                                onChange={async (e) => {
+                                  const vol = Number(e.target.value);
+                                  setAudioState((p) => ({
+                                    ...p,
+                                    sessions: p.sessions.map((s) => (s.pid === sess.pid ? { ...s, volume: vol } : s)),
+                                  }));
+                                  await window.api.gameBarSetAppAudio({ pid: sess.pid, volume: vol });
+                                }}
+                                className="flex-1 gamebar-slider gb-focus"
+                              />
+                              <span className="unr-terminal text-[16px] text-[#D8FF3D] w-10 text-right tabular-nums">
+                                {sess.volume}%
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {sysSub === 'gallery' && (
+                <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        data-gb-primary="true"
+                        onClick={handleInstantScreenshot}
+                        className="gb-focus h-11 px-3 rounded-[9px] bg-[#D8FF3D] hover:bg-[#E4FF75] text-xs font-extrabold text-[#071801] inline-flex items-center justify-center gap-1.5"
+                      >
+                        <CameraIcon className="w-4 h-4" />
+                        <span>Screenshot</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={isRecording ? handleStopRecording : handleStartRecording}
+                        className={`gb-focus h-11 px-3 rounded-[9px] border text-xs font-bold ${
+                          isRecording
+                            ? 'bg-[#FF3B3B] border-white/40 text-white'
+                            : 'bg-[#041000]/75 border-white/12 text-white'
+                        }`}
+                      >
+                        {isRecording ? `Stop (${formatDurationClock(recSeconds)})` : '● Rekam Video'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleToggleReplay}
+                        className={`gb-focus h-10 px-3 rounded-[8px] text-xs font-bold border ${
+                          replayArmed
+                            ? 'bg-[#D8FF3D]/18 border-[#D8FF3D]/60 text-[#D8FF3D]'
+                            : 'bg-[#041000]/70 border-white/12 text-[#DCEBD2]'
+                        }`}
+                      >
+                        {replayArmed ? 'Replay: Aktif' : 'Aktifkan Replay'}
+                      </button>
+                      {replayArmed ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            const nextList = notes.checklist.filter((c) => c.id !== item.id);
-                            persistNotes({ ...notes, checklist: nextList });
-                          }}
-                          className="text-[#8B98B0] hover:text-rose-300 px-1"
+                          disabled={replayBusy}
+                          onClick={handleSaveReplay}
+                          className="gb-focus h-10 px-3 rounded-[8px] bg-[#884CFA]/28 border border-[#884CFA]/65 text-xs font-bold text-white"
                         >
-                          ×
+                          {replayBusy ? 'Menyimpan...' : 'Simpan Klip'}
                         </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => window.api.captureOpenFolder()}
+                          className="gb-focus h-10 px-3 rounded-[8px] bg-[#041000]/70 border border-white/12 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"
+                        >
+                          <FolderIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                          <span>Buka Folder</span>
+                        </button>
+                      )}
+                    </div>
 
-                {/* Per-Game Lore Archive */}
-                <section className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#C7A6FF]">
-                      Arsip Bacaan / Lore ({loreEntries.length})
-                    </span>
-                    <span className="font-mono text-[9.5px] text-[#D8FF3D]">Ctrl+Shift+B</span>
-                  </div>
-                  {loreEntries.length === 0 ? (
-                    <div className="text-[11px] text-[#8B98B0]">
-                      Belum ada buku/surat tersimpan. Tekan <code className="text-[#D8FF3D]">Ctrl+Shift+B</code> di depan surat/buku game untuk mencari &amp; menerjemahkan utuh otomatis.
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRecSystemAudio((v) => !v)}
+                        className={`gb-focus h-9 px-2.5 rounded-[8px] border text-xs font-semibold flex items-center justify-between ${
+                          recSystemAudio
+                            ? 'bg-[#D8FF3D]/14 border-[#D8FF3D]/45 text-[#D8FF3D]'
+                            : 'bg-[#041000]/65 border-white/10 text-[#DCEBD2]/70'
+                        }`}
+                      >
+                        <span>Audio Game</span>
+                        <span>{recSystemAudio ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecMicAudio((v) => !v)}
+                        className={`gb-focus h-9 px-2.5 rounded-[8px] border text-xs font-semibold flex items-center justify-between ${
+                          recMicAudio
+                            ? 'bg-[#D8FF3D]/14 border-[#D8FF3D]/45 text-[#D8FF3D]'
+                            : 'bg-[#041000]/65 border-white/10 text-[#DCEBD2]/70'
+                        }`}
+                      >
+                        <span>Rekam Mic</span>
+                        <span>{recMicAudio ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </div>
+
+                    <CycleButton
+                      label="Durasi Replay"
+                      valueLabel={replayDurLabel}
+                      onCycle={async (dir) => {
+                        const cur = REPLAY_DURATIONS.findIndex(
+                          (d) => d.value === Number(state.settings?.replayDurationSec || 30)
+                        );
+                        const next = REPLAY_DURATIONS[(cur + dir + REPLAY_DURATIONS.length) % REPLAY_DURATIONS.length];
+                        const updated = await window.api.gameBarUpdateHudConfig({
+                          replayDurationSec: next.value,
+                        });
+                        if (updated) setState((p) => ({ ...p, settings: updated }));
+                      }}
+                    />
+                  </section>
+
+                  {captures.length === 0 ? (
+                    <div className="p-5 rounded-[10px] bg-[#0D2405]/50 border border-dashed border-white/12 text-center text-xs text-[#DCEBD2]/65">
+                      Belum ada screenshot atau rekaman. Tekan <code className="text-[#D8FF3D]">[{glyph.x}]</code> atau <code className="text-[#D8FF3D]">Ctrl+Shift+S</code> kapan saja.
                     </div>
                   ) : (
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto gamebar-scroll">
-                      {loreEntries.map((entry) => (
-                        <button
-                          key={entry.id}
-                          type="button"
-                          onClick={() => setReaderLoreEntry(entry)}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg bg-black/30 hover:bg-[#884CFA]/18 border border-white/10 hover:border-[#884CFA]/55 transition ${FOCUS_RING}`}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {captures.map((item) => (
+                        <div
+                          key={item.filename}
+                          className="rounded-[10px] bg-[#041000]/75 border border-white/10 overflow-hidden flex flex-col"
                         >
-                          <div className="text-xs font-semibold text-white truncate">{entry.title}</div>
-                          <div className="text-[10px] text-[#8B98B0] truncate mt-0.5">
-                            {entry.summary || entry.content.replace(/^#+\s*/gm, '').slice(0, 80)}
+                          <button
+                            type="button"
+                            onClick={() => setPreviewItem(item)}
+                            className="gb-focus relative aspect-video bg-black flex items-center justify-center overflow-hidden"
+                          >
+                            {item.type === 'image' ? (
+                              <img
+                                src={item.url}
+                                alt={item.filename}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <video src={item.url} className="w-full h-full object-cover" preload="metadata" muted />
+                            )}
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold uppercase text-white">
+                              {item.type === 'image' ? 'PNG' : 'VIDEO'}
+                            </span>
+                          </button>
+                          <div className="p-2 space-y-1.5">
+                            {renamingFile === item.filename ? (
+                              <div className="flex gap-1">
+                                <input
+                                  type="text"
+                                  value={renameDraft}
+                                  onChange={(e) => setRenameDraft(e.target.value)}
+                                  className="gb-focus flex-1 min-w-0 px-2 py-1 rounded bg-[#071801] border border-white/15 text-[11px] text-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await window.api.captureRename({
+                                      filename: item.filename,
+                                      newName: renameDraft,
+                                    });
+                                    setRenamingFile('');
+                                    if (res?.ok) refreshCaptures();
+                                    else showBarToast('Gagal Rename', res?.error || '', false);
+                                  }}
+                                  className="gb-focus px-2 py-1 rounded bg-[#D8FF3D] text-[#071801] text-[10px] font-extrabold"
+                                >
+                                  OK
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="text-[11px] font-bold text-white truncate" title={item.filename}>
+                                {item.filename}
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between text-[10px] text-[#DCEBD2]/65">
+                              <span>{formatBytesShort(item.sizeBytes)}</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingFile(item.filename);
+                                    setRenameDraft(item.filename.replace(/\.[^.]+$/, ''));
+                                  }}
+                                  className="gb-focus px-1.5 py-1 rounded bg-white/8 hover:bg-white/16 text-[#DCEBD2]"
+                                >
+                                  Nama
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => window.api.captureReveal(item.filename)}
+                                  className="gb-focus px-1.5 py-1 rounded bg-white/8 hover:bg-white/16 text-[#DCEBD2]"
+                                >
+                                  Cek
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await window.api.captureDelete(item.filename);
+                                    refreshCaptures();
+                                  }}
+                                  className="gb-focus p-1 rounded bg-[#FF3B3B]/16 hover:bg-[#FF3B3B]/32 text-[#FFA8A8]"
+                                  title="Hapus"
+                                >
+                                  <TrashIcon className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}
-                </section>
-              </div>
-            )}
-          </main>
-          <LoreReaderModal
-            entry={readerLoreEntry}
-            onClose={() => setReaderLoreEntry(null)}
-            onDelete={async (entry) => {
-              await window.api.loreDelete({ gameId: notesKey, entryId: entry.id });
-              setReaderLoreEntry(null);
-            }}
-          />
+                </div>
+              )}
 
-          {/* Bottom Hint & Hotkey Cheat-Sheet Bar */}
-          <footer className="px-3.5 py-2 border-t border-[#D8FF3D]/16 bg-[#041000]/82 flex items-center justify-between gap-2 text-[10px] text-[#DCEBD2]/75 shrink-0 flex-wrap">
-            {focusZone === 'rail' ? (
-              <span>
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">↑/↓ · LB/RB</span> Tab &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">A/→</span> Masuk &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">B</span> Tutup
-              </span>
-            ) : (
-              <span>
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">D-Pad 2D</span> Navigasi &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">A</span> Pilih &bull;{' '}
-                <span className="unr-kicker text-[6.5px] text-[#D8FF3D]">B</span> Rail
-              </span>
-            )}
-            <span className="hidden md:inline font-mono text-[9.5px] text-[#DCEBD2]/55">
-              CTRL+SHIFT: [O] Bar · [A] AI · [T] Translate · [B] Lore · [M] Peta
+              {sysSub === 'windows' && (
+                <div className="flex-1 overflow-y-auto gamebar-scroll p-3.5 space-y-3">
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2.5">
+                    <div className="gb-slider-row p-2.5 rounded-[8px] bg-[#041000]/65 border border-white/10 space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-white">Kecerahan Layar</span>
+                        <span className="unr-terminal text-[17px] leading-none text-[#D8FF3D]">
+                          {sysSettings.brightness?.supported ? `◀ ${sysSettings.brightness.level}% ▶` : 'Eksternal'}
+                        </span>
+                      </div>
+                      {sysSettings.brightness?.supported ? (
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          data-gb-primary="true"
+                          aria-label="Kecerahan Layar"
+                          value={sysSettings.brightness.level}
+                          onChange={async (e) => {
+                            const level = Number(e.target.value);
+                            setSysSettings((p) => ({ ...p, brightness: { ...p.brightness, level } }));
+                            await window.api.gameBarSetBrightness(level);
+                          }}
+                          className="w-full gamebar-slider gb-focus"
+                        />
+                      ) : (
+                        <p className="text-[11px] text-[#DCEBD2]/65">
+                          Monitor desktop ini tidak mengekspos kontrol kecerahan WMI/DDC.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-bold text-[#DCEBD2]/80">Windows Power Plan</div>
+                      {sysSettings.powerPlans.map((plan, idx) => (
+                        <button
+                          key={plan.guid}
+                          type="button"
+                          data-gb-primary={!sysSettings.brightness?.supported && idx === 0 ? 'true' : undefined}
+                          onClick={async () => {
+                            const res = await window.api.gameBarSetPowerPlan(plan.guid);
+                            if (res?.ok) setSysSettings((p) => ({ ...p, powerPlans: res.powerPlans }));
+                          }}
+                          className={`gb-focus w-full h-11 flex items-center justify-between px-3 rounded-[8px] border text-xs font-bold transition ${
+                            plan.active
+                              ? 'bg-[#D8FF3D]/18 border-[#D8FF3D] text-white'
+                              : 'bg-[#041000]/65 border-white/10 text-[#DCEBD2] hover:border-[#D8FF3D]/45'
+                          }`}
+                        >
+                          <span className="truncate">{plan.name}</span>
+                          {plan.active && <span className="unr-kicker text-[7px] text-[#D8FF3D]">AKTIF</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="rounded-[10px] bg-[#0D2405]/70 border border-white/10 p-3 space-y-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.api.gameBarSetDoNotDisturb(!sysSettings.dndEnabled);
+                        if (res?.ok) setSysSettings((p) => ({ ...p, dndEnabled: res.dndEnabled }));
+                      }}
+                      className="gb-focus w-full h-11 px-3 rounded-[8px] bg-[#041000]/65 border border-white/10 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-white">Do Not Disturb</div>
+                        <div className="text-[10.5px] text-[#DCEBD2]/65">Matikan toast notifikasi Windows</div>
+                      </div>
+                      <span className={`unr-kicker text-[7.5px] ${sysSettings.dndEnabled ? 'text-[#D8FF3D]' : 'text-[#DCEBD2]/55'}`}>
+                        {sysSettings.dndEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.api.gameBarSetWindowsGameMode(!sysSettings.gameModeEnabled);
+                        if (res?.ok) setSysSettings((p) => ({ ...p, gameModeEnabled: res.gameModeEnabled }));
+                      }}
+                      className="gb-focus w-full h-11 px-3 rounded-[8px] bg-[#041000]/65 border border-white/10 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-white">Windows Game Mode</div>
+                        <div className="text-[10.5px] text-[#DCEBD2]/65">Prioritaskan proses game aktif</div>
+                      </div>
+                      <span className={`unr-kicker text-[7.5px] ${sysSettings.gameModeEnabled ? 'text-[#D8FF3D]' : 'text-[#DCEBD2]/55'}`}>
+                        {sysSettings.gameModeEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    {sysSettings.display && (
+                      <div className="px-3 py-2 rounded-[8px] bg-[#041000]/65 border border-white/10 text-[11px] font-mono text-[#DCEBD2]/80">
+                        {sysSettings.display.width}×{sysSettings.display.height} @ {sysSettings.display.refreshRateHz}Hz
+                        {' · '}
+                        {Math.round((sysSettings.display.scaleFactor || 1) * 100)}%
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.api.gameBarOpenMainLauncher({ enterBigPicture: false });
+                        window.api.overlayOpenSettings();
+                      }}
+                      className="gb-focus w-full h-11 inline-flex items-center justify-center gap-2 px-3 rounded-[8px] bg-[#D8FF3D]/14 hover:bg-[#D8FF3D]/24 border border-[#D8FF3D]/45 text-xs font-bold text-[#D8FF3D]"
+                    >
+                      <SettingsIcon className="w-4 h-4" />
+                      <span>Pengaturan Lengkap Launcher</span>
+                    </button>
+                  </section>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+        )}
+
+        <LoreReaderModal
+          entry={readerLoreEntry}
+          onClose={() => setReaderLoreEntry(null)}
+          onDelete={async (entry) => {
+            await window.api.loreDelete({ gameId: notesKey, entryId: entry.id });
+            setReaderLoreEntry(null);
+          }}
+        />
+
+        {/* Single-Line Controller Hint Footer (Expanded Mode) */}
+        {expanded && (
+        <footer className="px-3.5 py-2 border-t border-white/10 bg-[#041000]/80 flex items-center justify-between gap-2 text-[10.5px] text-[#DCEBD2]/80 shrink-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span>
+              <strong className="text-[#D8FF3D]">{glyph.lb}/{glyph.rb}</strong> Tab
             </span>
-          </footer>
-        </div>
+            <span>
+              <strong className="text-[#D8FF3D]">{glyph.a}</strong> Pilih
+            </span>
+            <span>
+              <strong className="text-[#D8FF3D]">{glyph.x}</strong> Foto
+            </span>
+            <span>
+              <strong className="text-[#D8FF3D]">{glyph.y}</strong> Mic
+            </span>
+            <span>
+              <strong className="text-[#D8FF3D]">{glyph.b}</strong> Lipat
+            </span>
+          </div>
+        </footer>
+        )}
       </aside>
 
       {/* Media Preview Modal */}
@@ -2561,7 +2689,7 @@ export function GameBarOverlay() {
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
-                className="p-1 rounded-lg hover:bg-white/10"
+                className="gb-focus p-1.5 rounded-lg hover:bg-white/10"
               >
                 <CloseIcon className="w-4 h-4" />
               </button>
@@ -2580,7 +2708,9 @@ export function GameBarOverlay() {
       {/* Toast Banner */}
       {toast && (
         <div className="fixed bottom-6 left-6 z-50 px-4 py-3 rounded-xl bg-[#071801]/95 border border-[#D8FF3D]/55 shadow-2xl max-w-sm">
-          <div className={`unr-kicker text-[7.5px] ${toast.ok ? 'text-[#D8FF3D]' : 'text-[#FF3B3B]'}`}>{toast.title}</div>
+          <div className={`unr-kicker text-[7.5px] ${toast.ok ? 'text-[#D8FF3D]' : 'text-[#FF3B3B]'}`}>
+            {toast.title}
+          </div>
           {toast.message && <div className="text-[11px] text-[#DCEBD2] mt-1">{toast.message}</div>}
         </div>
       )}

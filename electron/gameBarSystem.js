@@ -106,8 +106,13 @@ function execFilePromise(cmd, args = [], timeout = 4000) {
 let helperChild = null;
 let helperStdoutBuf = '';
 let helperStopping = false;
+let helperCacheDir = '';
 let nextReqId = 1;
 const pendingHelperReqs = new Map();
+
+function setGameBarHelperCacheDir(dir) {
+  helperCacheDir = typeof dir === 'string' ? dir.trim() : '';
+}
 
 function rejectAllHelperReqs(err) {
   for (const [id, entry] of pendingHelperReqs.entries()) {
@@ -138,18 +143,22 @@ function ensureHelperRunning() {
 
   helperStdoutBuf = '';
   helperStopping = false;
+  const psArgs = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    scriptPath,
+    '-ParentPid',
+    String(process.pid),
+  ];
+  if (helperCacheDir) {
+    psArgs.push('-CacheDir', helperCacheDir);
+  }
   const child = spawn(
     'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      scriptPath,
-      '-ParentPid',
-      String(process.pid),
-    ],
+    psArgs,
     {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -261,14 +270,51 @@ function parseNativeWindowHandle(buf) {
   return '';
 }
 
+function computeGameBarBounds(workArea, desiredWidth = 464, margin = 12, desiredHeight = null) {
+  const wa = workArea && typeof workArea === 'object' ? workArea : {};
+  const waX = Number.isFinite(Number(wa.x)) ? Number(wa.x) : 0;
+  const waY = Number.isFinite(Number(wa.y)) ? Number(wa.y) : 0;
+  const waW = Math.max(384, Number(wa.width) || 1280);
+  const waH = Math.max(444, Number(wa.height) || 720);
+  const m = Math.max(0, Math.round(Number(margin) || 12));
+  const width = Math.max(360, Math.min(Math.round(Number(desiredWidth) || 464), Math.max(360, waW - m * 2)));
+  const maxH = Math.max(96, waH - m * 2);
+  const parsedH = desiredHeight == null ? NaN : Number(desiredHeight);
+  const height =
+    Number.isFinite(parsedH) && parsedH > 0
+      ? Math.max(96, Math.min(Math.round(parsedH), maxH))
+      : Math.max(420, maxH);
+  return {
+    x: waX + Math.round((waW - width) / 2),
+    y: waY + m,
+    width,
+    height,
+  };
+}
+
+function resolveHomeAction({
+  gameBarOpen = false,
+  hasRunningGame = false,
+  homeOpensGameBarInGame = true,
+  isBigPictureFocused = false,
+  openBigPictureOnHome = true,
+} = {}) {
+  if (gameBarOpen) return 'close_gamebar';
+  if (hasRunningGame && homeOpensGameBarInGame) return 'open_gamebar';
+  if (isBigPictureFocused) return 'exit_big_picture';
+  if (openBigPictureOnHome) return 'enter_big_picture';
+  return 'focus_desktop';
+}
+
 function warmUpGameBarHelper() {
   if (process.platform !== 'win32') return;
   sendHelperCommand('ping', {}, 6000).catch(() => {});
 }
 
-async function getForegroundWindow() {
+async function getForegroundWindow(timeoutMs = 800) {
   try {
-    const data = await sendHelperCommand('window_get_foreground', {}, 800);
+    const timeout = Math.max(80, Number(timeoutMs) || 800);
+    const data = await sendHelperCommand('window_get_foreground', {}, timeout);
     const hwnd = String(data?.hwnd || '').trim();
     const pid = Number(data?.pid) || 0;
     return {
@@ -379,6 +425,7 @@ async function controlMedia(action = 'play_pause') {
 // --- Performance & FPS (Non-Injection) ---
 let prevDwmSample = null;
 let nvidiaSmiMissing = false;
+let nvidiaSmiWorking = false;
 
 async function queryNvidiaSmi() {
   if (nvidiaSmiMissing || process.platform !== 'win32') return null;
@@ -401,8 +448,9 @@ async function getLivePerformanceSample() {
   const sys = getSystemTelemetry();
   const [nv, nativePerf] = await Promise.all([
     queryNvidiaSmi(),
-    sendHelperCommand('perf_native', {}, 6000).catch(() => null),
+    sendHelperCommand('perf_native', { skipGpuCounter: nvidiaSmiWorking }, 6000).catch(() => null),
   ]);
+  nvidiaSmiWorking = nv?.gpuPercent != null;
 
   let fps = null;
   let frameTimeMs = null;
@@ -709,6 +757,9 @@ module.exports = {
   parseNvidiaSmiOutput,
   isProtectedSystemProcess,
   parseNativeWindowHandle,
+  computeGameBarBounds,
+  resolveHomeAction,
+  setGameBarHelperCacheDir,
   warmUpGameBarHelper,
   getForegroundWindow,
   forceFocusWindow,

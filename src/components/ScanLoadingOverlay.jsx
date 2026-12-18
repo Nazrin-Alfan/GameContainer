@@ -42,7 +42,7 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.24 }}
-          className="fixed inset-0 z-[65] flex flex-col items-center justify-center bg-[#071801]/94 backdrop-blur-xl select-none"
+          className="fixed inset-0 z-[65] flex flex-col items-center justify-center bg-[rgba(var(--theme-bg-rgb),0.92)] backdrop-blur-xl select-none"
         >
           <div className="unr-bayer-dither absolute inset-0" />
 
@@ -63,12 +63,8 @@ export function ScanLoadingOverlay({ progress, onMinimize }) {
             animate={{ y: 0, scale: 1, opacity: 1 }}
             exit={{ y: 10, scale: 0.96, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-            className="unr-modal-panel relative z-10 max-w-lg w-full mx-4 bg-[#0D2405]/95 p-8"
+            className="unr-modal-panel relative z-10 max-w-lg w-full mx-4 p-8"
           >
-            <span className="unr-corner unr-corner--tl" />
-            <span className="unr-corner unr-corner--tr" />
-            <span className="unr-corner unr-corner--bl" />
-            <span className="unr-corner unr-corner--br" />
 
             {/* Animated Concentric Scanner Radar Rings + Center Icon */}
             <div className="relative flex items-center justify-center w-24 h-24 mx-auto mb-6">

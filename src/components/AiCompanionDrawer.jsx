@@ -510,6 +510,43 @@ function ProposalCard({
     );
   }
 
+  if (proposal.type === 'import_native_map_recipe') {
+    const sourceCount = Array.isArray(proposal.sources) ? proposal.sources.length : 0;
+    const layerCount = Array.isArray(proposal.layers) ? proposal.layers.length : 0;
+    if (!sourceCount) return null;
+    return (
+      <div className="mt-2.5 p-3 rounded-[10px] bg-[#D8FF3D]/10 border border-[#D8FF3D]/55 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="unr-kicker text-[7.5px] text-[#D8FF3D]">IMPOR PETA NATIVE DARI WEB</div>
+            <div className="text-xs font-bold text-white mt-0.5 truncate">
+              {proposal.label || 'Peta Native Impor Web'}
+            </div>
+            <div className="text-[10.5px] text-[#8FD2FF] mt-0.5">
+              {sourceCount} sumber JSON{layerCount > 0 ? ` · ${layerCount} layer` : ''}
+              {proposal.attribution ? ` · ${proposal.attribution}` : ''}
+            </div>
+            {proposal.reason && (
+              <div className="text-[11px] text-[#DCEBD2]/75 mt-0.5">{proposal.reason}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={isApplied || isApplying}
+            onClick={() => onApply(effectiveProposal, proposalKey)}
+            className={`px-3 py-1 rounded-lg text-[11px] font-extrabold shrink-0 transition ${
+              isApplied
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                : 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] disabled:opacity-60'
+            }`}
+          >
+            {isApplied ? 'Terpasang ✓' : isApplying ? 'Memasang...' : 'Impor ke Peta Native'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return null;
 }
 
@@ -628,9 +665,15 @@ export function AiCompanionDrawer({
     if (!open) return undefined;
     let alive = true;
     setErrorMsg('');
-    setPendingPermissions([]);
-    window.api.aiLoadChat(chatKey).then((hist) => {
-      if (alive) setMessages(Array.isArray(hist) ? hist : []);
+    window.api.aiLoadChat(chatKey).then((res) => {
+      if (!alive) return;
+      const hist = Array.isArray(res) ? res : Array.isArray(res?.messages) ? res.messages : [];
+      const run = !Array.isArray(res) ? res?.activeRun || null : null;
+      setMessages(hist);
+      setActiveRequestId(run?.requestId || '');
+      setStreamingText(run?.streamingText || '');
+      setToolSteps(Array.isArray(run?.toolSteps) ? run.toolSteps : []);
+      setPendingPermissions(Array.isArray(run?.pendingPermissions) ? run.pendingPermissions : []);
     });
     return () => {
       alive = false;
@@ -704,6 +747,13 @@ export function AiCompanionDrawer({
             return [...prev, ev.message];
           });
         }
+      } else if (ev.type === 'cleared') {
+        setMessages([]);
+        setStreamingText('');
+        setToolSteps([]);
+        setPendingPermissions([]);
+        setActiveRequestId('');
+        setErrorMsg('');
       } else if (ev.type === 'error') {
         setStreamingText('');
         setToolSteps([]);

@@ -95,7 +95,7 @@ export function MobileCompanionView() {
     if (qTab === 'lore' || qTab === 'notes' || qTab === 'capture' || qTab === 'system') {
       return 'more';
     }
-    return 'ai';
+    return 'home';
   });
   const [moreSection, setMoreSection] = useState(() => {
     const qTab = new URLSearchParams(window.location.search).get('tab');
@@ -500,6 +500,17 @@ export function MobileCompanionView() {
     return sorted.filter((g) => String(g.name || '').toLowerCase().includes(q)).slice(0, 60);
   }, [state.games, libraryQuery]);
 
+  const aiEnabled = Boolean(state.settings?.aiEnabled);
+  const visibleMobileTabs = useMemo(
+    () => (aiEnabled ? MOBILE_TABS : MOBILE_TABS.filter((t) => t.id !== 'ai')),
+    [aiEnabled]
+  );
+  useEffect(() => {
+    if (!aiEnabled && activeTab === 'ai') {
+      setActiveTab('home');
+    }
+  }, [aiEnabled, activeTab]);
+
   const pinned = state.settings?.gameBarPinnedWidgets || {};
   const togglePin = async (widgetKey) => {
     const nextPins = { ...pinned, [widgetKey]: !pinned[widgetKey] };
@@ -662,7 +673,7 @@ export function MobileCompanionView() {
 
       {/* Main Content */}
       <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
-        {activeTab === 'ai' && (
+        {aiEnabled && activeTab === 'ai' && (
           <div className="flex-1 min-h-0 flex flex-col">
             <div className="shrink-0 px-3 py-2 bg-[#0D2405]/70 border-b border-white/10 flex items-center gap-2">
               <SmartphoneIcon className="w-3.5 h-3.5 text-[#D8FF3D] shrink-0" />
@@ -1740,8 +1751,8 @@ export function MobileCompanionView() {
       )}
 
       {/* Bottom Tab Bar */}
-      <nav className="shrink-0 bg-[#0D2405] border-t border-white/12 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-6 gap-1">
-        {MOBILE_TABS.map(({ id, label, Icon }) => {
+      <nav className={`shrink-0 bg-[#0D2405] border-t border-white/12 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid gap-1 ${visibleMobileTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-6'}`}>
+        {visibleMobileTabs.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button

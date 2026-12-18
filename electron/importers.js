@@ -1,3 +1,4 @@
+const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -761,13 +762,136 @@ async function importGogGames(settings = {}, onProgress = null) {
   return { games: imported };
 }
 
+function detectDecompBuddyGamesDir(customPath = '') {
+  const candidates = [];
+  if (customPath && typeof customPath === 'string') {
+    candidates.push(customPath);
+  }
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  const settingsCandidates = [
+    path.join(appData, 'Decomp Buddy', 'settings.json'),
+    path.join(appData, 'decomp-buddy', 'settings.json'),
+  ];
+  for (const cfgPath of settingsCandidates) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (cfg?.outDir) candidates.push(cfg.outDir);
+        if (cfg?.gamesDir) candidates.push(cfg.gamesDir);
+      }
+    } catch {}
+  }
+  candidates.push(
+    path.join(os.homedir(), 'Documents', 'Decomp Buddy'),
+    path.join(os.homedir(), 'Games', 'Decomp Buddy')
+  );
+  for (const dir of candidates) {
+    if (dir && fs.existsSync(dir)) return dir;
+  }
+  return '';
+}
+
+async function importDecompBuddyGames(settings = {}, onProgress = null, { gamesDirOverride = '' } = {}) {
+  const rootDir = detectDecompBuddyGamesDir(gamesDirOverride);
+  if (!rootDir) {
+    return {
+      games: [],
+      error: 'Folder instalasi Decomp Buddy tidak ditemukan.',
+    };
+  }
+
+  let entries;
+  try {
+    entries = await fs.promises.readdir(rootDir, { withFileTypes: true });
+  } catch {
+    return { games: [], error: 'Gagal membaca folder Decomp Buddy.' };
+  }
+
+  const found = [];
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue;
+    const gameDir = path.join(rootDir, ent.name);
+    const manifestPath = path.join(gameDir, 'decomp-buddy.json');
+    if (!fs.existsSync(manifestPath)) continue;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      let exePath = '';
+      if (manifest.executable) {
+        const cand = path.join(gameDir, path.basename(manifest.executable));
+        if (fs.existsSync(cand)) exePath = cand;
+      }
+      if (!exePath) {
+        exePath = await findPrimaryExe(gameDir);
+      }
+      if (!exePath) continue;
+
+      found.push({
+        name: String(manifest.title || manifest.game_title || ent.name).trim(),
+        exePath,
+        installDir: gameDir,
+        externalId: String(manifest.repo || manifest.repoKey || gameDir),
+        consoleName: String(manifest.console || 'PC Port'),
+        version: String(manifest.release?.tag || manifest.tag || ''),
+      });
+    } catch {
+      // ignore corrupted manifest
+    }
+  }
+
+  if (found.length === 0) {
+    return { games: [], error: 'Tidak ada game Decomp Buddy (decomp-buddy.json) ditemukan.' };
+  }
+
+  let completed = 0;
+  const imported = await runWithConcurrency(found, 3, async (item) => {
+    const icon = await getExeIconDataUrl(item.exePath);
+    const baseEntry = migrateGameEntry({
+      name: item.name,
+      path: item.exePath,
+      launchType: 'exe',
+      installDir: item.installDir,
+      processName: path.basename(item.exePath),
+      source: 'recomp',
+      externalId: item.externalId,
+      icon,
+      tags: ['Decomp Buddy', item.consoleName].filter(Boolean),
+    });
+    const enriched = await fetchBestMetadataAndCovers(baseEntry, settings).catch(() => null);
+
+    completed += 1;
+    if (onProgress) {
+      onProgress({
+        stage: 'decomp-buddy',
+        phase: 'enriching',
+        current: completed,
+        total: found.length,
+        label: item.name,
+        detail: 'Mengimpor game dari Decomp Buddy...',
+        foundCount: found.length,
+      });
+    }
+
+    return migrateGameEntry({
+      ...baseEntry,
+      cover: enriched?.cover || '',
+      hero: enriched?.hero || '',
+      logo: enriched?.logo || '',
+      metadata: enriched?.metadata || baseEntry.metadata,
+    });
+  });
+
+  return { games: imported };
+}
+
 module.exports = {
   EPIC_MANIFESTS_DIR,
   detectSteamPath,
+  detectDecompBuddyGamesDir,
   importSteamGames,
   importEpicGames,
   importRiotGames,
   importRockstarGames,
   importUbisoftGames,
   importGogGames,
+  importDecompBuddyGames,
 };

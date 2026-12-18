@@ -14,6 +14,7 @@ const {
   searchGameDocument,
   readGameDocument,
 } = require('./webKnowledge');
+const { inspectWebMapUrl } = require('./webMapImporter');
 
 const BLOCKED_SYSTEM_PARTS = ['\\windows\\', '\\system32\\', '\\syswow64\\', '\\.ssh\\', '\\google\\chrome\\user data\\', '\\microsoft\\edge\\user data\\'];
 const TEXT_READ_EXTS = new Set(['.ini', '.cfg', '.conf', '.json', '.yml', '.yaml', '.txt', '.log', '.toml', '.xml']);
@@ -150,6 +151,7 @@ function formatToolActivityLabel(toolCall = {}) {
   if (tool === 'read_wiki_page') return 'Membaca panduan wiki game...';
   if (tool === 'search_game_document') return `Mencari buku/surat "${toolCall.title || toolCall.excerpt || ''}"...`;
   if (tool === 'read_game_document') return 'Mengambil isi lengkap dokumen game...';
+  if (tool === 'inspect_web_map') return 'Memeriksa struktur data peta web...';
   return 'Memeriksa data game';
 }
 
@@ -398,6 +400,9 @@ async function executeGameTool(toolCall = {}, allowedRoots = [], contextGame = n
         offset: Number(toolCall.offset) || 0,
         maxChars: Number(toolCall.maxChars) || 18000,
       });
+    }
+    if (tool === 'inspect_web_map') {
+      return inspectWebMapUrl(String(toolCall.url || '').trim());
     }
     if (tool === 'list_dir') {
       const target = String(toolCall.path || roots[0] || '').trim();

@@ -131,6 +131,14 @@ function sanitizeGameMapConfig(raw = {}) {
       ? src.localImagePath.trim().slice(0, 500)
       : '';
   const mode = VALID_MAP_MODES.has(src.mode) ? src.mode : '';
+  const activeLayerId =
+    typeof src.activeLayerId === 'string'
+      ? src.activeLayerId
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '')
+          .slice(0, 32)
+      : '';
   const gpsEnabled = typeof src.gpsEnabled === 'boolean' ? src.gpsEnabled : false;
   const hideCompleted = typeof src.hideCompleted === 'boolean' ? src.hideCompleted : true;
   const hiddenCategories = Array.isArray(src.hiddenCategories)
@@ -149,7 +157,7 @@ function sanitizeGameMapConfig(raw = {}) {
             .map((id) => (typeof id === 'string' ? id.trim().slice(0, 80) : ''))
             .filter(Boolean)
         )
-      ).slice(0, 2000)
+      ).slice(0, 5000)
     : [];
   const calibration = sanitizeCalibration(src.calibration);
   const activeWaypoint = sanitizeWaypoint(src.activeWaypoint);
@@ -168,6 +176,7 @@ function sanitizeGameMapConfig(raw = {}) {
     selectedUrl,
     customUrls,
     mode,
+    activeLayerId,
     gpsEnabled,
     hideCompleted,
     hiddenCategories,

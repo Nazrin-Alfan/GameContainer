@@ -137,6 +137,8 @@ export function useGamepad(onAction, { onFirstConnect, suspended = false, haptic
     }
 
     let rafId = 0;
+    let idlePollId = 0;
+    let padActive = false;
     const prevButtons = new Map();
     const repeatState = { dir: null, nextAt: 0 };
     const DEADZONE = 0.35;
@@ -149,59 +151,108 @@ export function useGamepad(onAction, { onFirstConnect, suspended = false, haptic
       actionRef.current?.(act);
     };
 
+    const stopIdlePoll = () => {
+      if (idlePollId) {
+        clearInterval(idlePollId);
+        idlePollId = 0;
+      }
+    };
+
+    const hasConnectedPad = () => {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      return Boolean(pads && Array.from(pads).some(Boolean));
+    };
+
+    const startActiveLoop = () => {
+      if (padActive && rafId) return;
+      padActive = true;
+      stopIdlePoll();
+      if (!rafId) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const startIdlePoll = () => {
+      if (idlePollId || padActive) return;
+      idlePollId = setInterval(() => {
+        if (hasConnectedPad()) {
+          syncConnected(false);
+          startActiveLoop();
+        }
+      }, 1000);
+    };
+
     const tick = (now) => {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const pad = pads ? Array.from(pads).find(Boolean) : null;
 
-      if (pad) {
-        const pressed = (idx) => Boolean(pad.buttons[idx]?.pressed);
-        const justPressed = (idx, key) => {
-          const isDown = pressed(idx);
-          const wasDown = Boolean(prevButtons.get(key));
-          prevButtons.set(key, isDown);
-          return isDown && !wasDown;
-        };
+      if (!pad) {
+        padActive = false;
+        rafId = 0;
+        prevButtons.clear();
+        repeatState.dir = null;
+        startIdlePoll();
+        return;
+      }
 
-        // Face & shoulder buttons
-        if (justPressed(0, 'b0')) emit('confirm', 'confirm');
-        if (justPressed(1, 'b1')) emit('back', 'back');
-        if (justPressed(2, 'b2')) emit('quickPlay', 'confirm');
-        if (justPressed(3, 'b3')) emit('secondary', 'tick');
-        if (justPressed(4, 'b4')) emit('prevTab', 'tick');
-        if (justPressed(5, 'b5')) emit('nextTab', 'tick');
-        if (justPressed(8, 'b8')) emit('toggleBigPicture', 'confirm');
-        if (justPressed(9, 'b9')) emit('openSettings', 'confirm');
+      const pressed = (idx) => Boolean(pad.buttons[idx]?.pressed);
+      const justPressed = (idx, key) => {
+        const isDown = pressed(idx);
+        const wasDown = Boolean(prevButtons.get(key));
+        prevButtons.set(key, isDown);
+        return isDown && !wasDown;
+      };
 
-        // Directional D-pad + Left Stick
-        const axX = pad.axes[0] || 0;
-        const axY = pad.axes[1] || 0;
-        let dir = null;
-        if (pressed(12) || axY < -DEADZONE) dir = 'up';
-        else if (pressed(13) || axY > DEADZONE) dir = 'down';
-        else if (pressed(14) || axX < -DEADZONE) dir = 'left';
-        else if (pressed(15) || axX > DEADZONE) dir = 'right';
+      // Face & shoulder buttons
+      if (justPressed(0, 'b0')) emit('confirm', 'confirm');
+      if (justPressed(1, 'b1')) emit('back', 'back');
+      if (justPressed(2, 'b2')) emit('quickPlay', 'confirm');
+      if (justPressed(3, 'b3')) emit('secondary', 'tick');
+      if (justPressed(4, 'b4')) emit('prevTab', 'tick');
+      if (justPressed(5, 'b5')) emit('nextTab', 'tick');
+      if (justPressed(8, 'b8')) emit('toggleBigPicture', 'confirm');
+      if (justPressed(9, 'b9')) emit('openSettings', 'confirm');
 
-        if (dir) {
-          if (repeatState.dir !== dir) {
-            repeatState.dir = dir;
-            repeatState.nextAt = now + INITIAL_DELAY;
-            emit(dir, 'tick');
-          } else if (now >= repeatState.nextAt) {
-            repeatState.nextAt = now + REPEAT_INTERVAL;
-            emit(dir, 'tick');
-          }
-        } else {
-          repeatState.dir = null;
+      // Directional D-pad + Left Stick
+      const axX = pad.axes[0] || 0;
+      const axY = pad.axes[1] || 0;
+      let dir = null;
+      if (pressed(12) || axY < -DEADZONE) dir = 'up';
+      else if (pressed(13) || axY > DEADZONE) dir = 'down';
+      else if (pressed(14) || axX < -DEADZONE) dir = 'left';
+      else if (pressed(15) || axX > DEADZONE) dir = 'right';
+
+      if (dir) {
+        if (repeatState.dir !== dir) {
+          repeatState.dir = dir;
+          repeatState.nextAt = now + INITIAL_DELAY;
+          emit(dir, 'tick');
+        } else if (now >= repeatState.nextAt) {
+          repeatState.nextAt = now + REPEAT_INTERVAL;
+          emit(dir, 'tick');
         }
+      } else {
+        repeatState.dir = null;
       }
 
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const onPadConnectedLoop = () => {
+      startActiveLoop();
+    };
+    window.addEventListener('gamepadconnected', onPadConnectedLoop);
+
+    if (hasConnectedPad()) {
+      startActiveLoop();
+    } else {
+      startIdlePoll();
+    }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      stopIdlePoll();
+      window.removeEventListener('gamepadconnected', onPadConnectedLoop);
       window.removeEventListener('gamepadconnected', onConnect);
       window.removeEventListener('gamepaddisconnected', onDisconnect);
     };

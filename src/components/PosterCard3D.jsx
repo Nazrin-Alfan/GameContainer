@@ -1,5 +1,4 @@
-import { forwardRef, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { forwardRef, memo, useEffect, useRef } from 'react';
 import { GameCover } from './GameCover.jsx';
 import { PlayIcon, StarIcon } from './Icons.jsx';
 import {
@@ -8,29 +7,32 @@ import {
   sourceDisplayName,
 } from '../utils/format.js';
 
-export const PosterCard3D = forwardRef(function PosterCard3D(
-  {
-    game,
-    aspect = '2:3',
-    layoutId,
-    isRunning = false,
-    isFocused = false,
-    isDwelling = false,
-    isStageLocked = false,
-    onHover,
-    onHoverLeave,
-    onClick,
-    onQuickPlay,
-    onContextMenu,
-  },
-  forwardedRef
-) {
+export const PosterCard3D = memo(
+  forwardRef(function PosterCard3D(
+    {
+      game,
+      index = 0,
+      aspect = '2:3',
+      isRunning = false,
+      isFocused = false,
+      isDwelling = false,
+      isStageLocked = false,
+      registerCardRef = null,
+      onHover,
+      onHoverLeave,
+      onClick,
+      onQuickPlay,
+      onContextMenu,
+    },
+    forwardedRef
+  ) {
   const localRef = useRef(null);
   const rafRef = useRef(0);
   const pendingCoordsRef = useRef(null);
 
   const setMergedRef = (el) => {
     localRef.current = el;
+    registerCardRef?.(index, el);
     if (typeof forwardedRef === 'function') forwardedRef(el);
     else if (forwardedRef && typeof forwardedRef === 'object') forwardedRef.current = el;
   };
@@ -55,7 +57,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
 
   const handleMouseMove = (e) => {
     const el = localRef.current;
-    if (!el) return;
+    if (!el || el.closest('[data-scrolling="true"]')) return;
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -83,18 +85,17 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
     el.style.setProperty('--ry', '0deg');
     el.style.setProperty('--mx', '50%');
     el.style.setProperty('--my', '50%');
-    onHoverLeave?.();
+    onHoverLeave?.(game.id);
   };
 
   return (
-    <motion.div
+    <div
       ref={setMergedRef}
-      layoutId={layoutId}
-      onMouseEnter={() => onHover?.()}
+      onMouseEnter={() => onHover?.(game, index)}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      onClick={onClick}
-      onContextMenu={onContextMenu}
+      onClick={() => onClick?.(game.id)}
+      onContextMenu={(e) => onContextMenu?.(e, game)}
       style={{
         boxShadow: isFocused
           ? '4px 4px 0 #D8FF3D, 0 14px 32px rgba(216, 255, 61, 0.24)'
@@ -104,7 +105,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
         aspect === '16:9' ? 'aspect-video' : 'aspect-[2/3]'
       } ${
         isFocused
-          ? 'z-20 border-2 border-[#D8FF3D]'
+          ? 'gp-focus z-20 border-2 border-[#D8FF3D]'
           : isRunning
             ? 'border-[#D8FF3D]/75'
             : 'border-white/10 hover:z-20 hover:border-[#D8FF3D]/65'
@@ -149,7 +150,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
           </span>
         ) : (
           <span
-            className={`transition-opacity duration-200 px-2 py-0.5 rounded-[6px] unr-kicker text-[6.5px] uppercase border backdrop-blur-sm ${
+            className={`transition-opacity duration-200 px-2 py-0.5 rounded-[6px] unr-kicker text-[6.5px] uppercase border bg-[rgba(var(--theme-bg-rgb),0.86)] ${
               isFocused ? 'opacity-100' : 'opacity-85 group-hover:opacity-100'
             } ${sourceBadgeClasses(game.source)}`}
           >
@@ -201,7 +202,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onQuickPlay?.(e);
+            onQuickPlay?.(game.id, e);
           }}
           title={`Mainkan ${game.name}`}
           className="shrink-0 w-7 h-7 rounded-lg bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] flex items-center justify-center shadow-[2px_2px_0_#020800] transition hover:scale-110 opacity-0 group-hover:opacity-100"
@@ -209,6 +210,7 @@ export const PosterCard3D = forwardRef(function PosterCard3D(
           <PlayIcon className="w-3.5 h-3.5 ml-0.5" />
         </button>
       </div>
-    </motion.div>
+    </div>
   );
-});
+  })
+);

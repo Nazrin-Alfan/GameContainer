@@ -1,9 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CloseIcon, FolderIcon, PlusIcon, SearchIcon, StarIcon } from './Icons.jsx';
 import { GameCover } from './GameCover.jsx';
 
 export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
   const [activeTab, setActiveTab] = useState('details'); // 'details' | 'metadata' | 'artwork'
+  const modalRef = useRef(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const first = modalRef.current?.querySelector('[data-nav-item]:not([disabled]), button:not([disabled])');
+      if (first && typeof first.focus === 'function') first.focus({ preventScroll: true });
+    });
+    const tabs = ['details', 'metadata', 'artwork'];
+    const onTabSwitch = (e) => {
+      if (e.detail?.modal !== 'edit-game') return;
+      setActiveTab((cur) => {
+        const idx = Math.max(0, tabs.indexOf(cur));
+        const next = e.detail.dir === 'nextTab' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+        return tabs[next];
+      });
+    };
+    window.addEventListener('gc-modal-tab', onTabSwitch);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('gc-modal-tab', onTabSwitch);
+    };
+  }, []);
   const [form, setForm] = useState({
     ...game,
     tags: [...(game.tags || [])],
@@ -231,51 +253,46 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="unr-modal-panel w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
-        <span className="unr-corner unr-corner--tl" />
-        <span className="unr-corner unr-corner--tr" />
-        <span className="unr-corner unr-corner--bl" />
-        <span className="unr-corner unr-corner--br" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+      <div
+        ref={modalRef}
+        data-modal-root="edit-game"
+        role="dialog"
+        aria-modal="true"
+        className="unr-modal-panel w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+      >
         {/* Modal Header */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
-          <div className="flex items-center gap-4">
-            <h2 className="unr-tech text-sm text-white">EDIT GAME</h2>
-            <div className="flex rounded-lg bg-[#041000] p-1 border border-[#D8FF3D]/20">
-              <button
-                type="button"
-                onClick={() => setActiveTab('details')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'details' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
-                }`}
-              >
-                Detail & Launch
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('metadata')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'metadata' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
-                }`}
-              >
-                Pilih Metadata
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('artwork')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                  activeTab === 'artwork' ? 'bg-[#12340A] text-white' : 'text-[#DCEBD2]/65 hover:text-white'
-                }`}
-              >
-                Cover & Hero Picker
-              </button>
+        <div className="shrink-0 unr-modal-header flex items-center justify-between px-6 py-3.5">
+          <div className="flex items-center gap-4 min-w-0">
+            <h2 className="unr-tech text-xs text-white tracking-wider shrink-0">EDIT GAME</h2>
+            <div className="flex rounded-lg unr-modal-surface p-1 gap-1">
+              {[
+                { id: 'details', label: 'Detail & Launch' },
+                { id: 'metadata', label: 'Metadata' },
+                { id: 'artwork', label: 'Cover & Hero' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-nav-item="true"
+                  onClick={() => setActiveTab(t.id)}
+                  className={`gb-focus px-3 py-1 rounded-md text-xs transition ${
+                    activeTab === t.id
+                      ? 'bg-[var(--theme-accent)] text-[var(--theme-on-accent)] font-bold'
+                      : 'text-[#DCEBD2]/70 hover:text-white font-semibold'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
           </div>
 
           <button
             type="button"
+            data-nav-item="true"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#DCEBD2]/65 hover:text-white hover:bg-white/8 transition"
+            className="gb-focus w-8 h-8 rounded-lg flex items-center justify-center text-[#DCEBD2]/70 hover:text-[var(--theme-accent)] hover:bg-white/10 transition shrink-0"
             aria-label="Tutup"
           >
             <CloseIcon className="w-4 h-4" />
@@ -878,17 +895,19 @@ export function EditGameModal({ game, onClose, onSave, onOpenSettings }) {
           )}
 
           {/* Footer Buttons */}
-          <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-white/10">
+          <div className="flex justify-end gap-2.5 mt-6 pt-4 border-t border-white/10">
             <button
               type="button"
+              data-nav-item="true"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
+              className="gb-focus px-4 py-2 rounded-[10px] unr-modal-surface hover:border-white/25 text-xs font-semibold text-[#DCEBD2]/85 hover:text-white transition"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#D8FF3D] hover:bg-[#E4FF75] text-sm font-extrabold text-[#071801] shadow-[2px_2px_0_#020800]"
+              data-nav-item="true"
+              className="gb-focus px-5 py-2 rounded-[10px] bg-[var(--theme-accent)] hover:brightness-110 text-xs font-extrabold text-[var(--theme-on-accent)] transition"
             >
               Simpan Perubahan
             </button>

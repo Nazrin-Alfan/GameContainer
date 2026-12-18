@@ -88,6 +88,7 @@ function setXboxGameBarHomeSuppressed(suppressed) {
 let watcherChild = null;
 let restartTimer = null;
 let activeCallback = null;
+let activeCacheDir = '';
 let stopped = true;
 let crashCount = 0;
 
@@ -97,20 +98,24 @@ function spawnWatcherProcess() {
   const rawScriptPath = path.join(__dirname, 'gamepad-home-watcher.ps1');
   const unpackedPath = rawScriptPath.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
   const scriptPath = fs.existsSync(unpackedPath) ? unpackedPath : rawScriptPath;
+  const psArgs = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    scriptPath,
+    '-ParentPid',
+    String(process.pid),
+  ];
+  if (activeCacheDir) {
+    psArgs.push('-CacheDir', activeCacheDir);
+  }
   let child;
   try {
     child = spawn(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        scriptPath,
-        '-ParentPid',
-        String(process.pid),
-      ],
+      psArgs,
       {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'ignore'],
@@ -162,8 +167,11 @@ function spawnWatcherProcess() {
   });
 }
 
-function startGamepadHomeWatcher(onHomePressed) {
+function startGamepadHomeWatcher(onHomePressed, { cacheDir = '' } = {}) {
   activeCallback = onHomePressed;
+  if (typeof cacheDir === 'string' && cacheDir.trim()) {
+    activeCacheDir = cacheDir.trim();
+  }
   if (!stopped && watcherChild) return;
   stopped = false;
   crashCount = 0;

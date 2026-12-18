@@ -197,6 +197,7 @@ async function startDirectDownload(params, mainWindow, onCompleted = null) {
   // Run streaming download asynchronously so IPC returns promptly with the created item
   (async () => {
     let writeStream = null;
+    let streamErr = null;
     try {
       const headers = {};
       if (resume && existingBytes > 0) {
@@ -225,7 +226,7 @@ async function startDirectDownload(params, mainWindow, onCompleted = null) {
         : contentLen;
       let downloadedBytes = isPartial ? existingBytes : 0;
 
-      upsertDownloadRecord({
+      let currentRecord = upsertDownloadRecord({
         id,
         destFile,
         totalBytes,
@@ -233,20 +234,54 @@ async function startDirectDownload(params, mainWindow, onCompleted = null) {
       });
 
       writeStream = fs.createWriteStream(destFile, { flags: isPartial ? 'a' : 'w' });
+      writeStream.on('error', (err) => {
+        streamErr = err;
+        try {
+          controller.abort();
+        } catch {}
+      });
       const reader = res.body.getReader();
 
       let lastTick = Date.now();
+      let lastPersistTick = lastTick;
       let lastBytes = downloadedBytes;
 
+      const waitForDrain = () =>
+        new Promise((resolve, reject) => {
+          if (streamErr) return reject(streamErr);
+          const cleanup = () => {
+            writeStream.off('drain', onDrain);
+            writeStream.off('error', onError);
+            writeStream.off('close', onClose);
+          };
+          const onDrain = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = (err) => {
+            cleanup();
+            reject(err);
+          };
+          const onClose = () => {
+            cleanup();
+            reject(streamErr || new Error('Stream file ditutup sebelum selesai.'));
+          };
+          writeStream.on('drain', onDrain);
+          writeStream.on('error', onError);
+          writeStream.on('close', onClose);
+        });
+
       while (true) {
+        if (streamErr) throw streamErr;
         const { done, value } = await reader.read();
+        if (streamErr) throw streamErr;
         if (done) break;
 
         if (value && value.length > 0) {
           const canContinue = writeStream.write(Buffer.from(value));
           downloadedBytes += value.length;
           if (!canContinue) {
-            await new Promise((resolve) => writeStream.once('drain', resolve));
+            await waitForDrain();
           }
         }
 
@@ -261,22 +296,27 @@ async function startDirectDownload(params, mainWindow, onCompleted = null) {
           lastTick = now;
           lastBytes = downloadedBytes;
 
-          const updated = upsertDownloadRecord({
-            id,
+          currentRecord = {
+            ...currentRecord,
             status: 'downloading',
             downloadedBytes,
             totalBytes,
             percent,
             speedBps,
             etaSeconds,
-          });
-          emitProgress(mainWindow, updated);
+          };
+          if (now - lastPersistTick >= 5000) {
+            lastPersistTick = now;
+            currentRecord = upsertDownloadRecord(currentRecord);
+          }
+          emitProgress(mainWindow, currentRecord);
         }
       }
 
+      if (streamErr) throw streamErr;
       await new Promise((resolve, reject) => {
-        writeStream.on('finish', resolve);
-        writeStream.on('error', reject);
+        writeStream.once('finish', resolve);
+        writeStream.once('error', reject);
         writeStream.end();
       });
       writeStream = null;
@@ -353,12 +393,13 @@ async function startDirectDownload(params, mainWindow, onCompleted = null) {
         return;
       }
 
+      const reportErr = streamErr || err;
       const errRec = upsertDownloadRecord({
         id,
         status: 'error',
         speedBps: 0,
         etaSeconds: 0,
-        error: err?.message || 'Download gagal.',
+        error: reportErr?.message || 'Download gagal.',
       });
       emitProgress(mainWindow, errRec);
     }

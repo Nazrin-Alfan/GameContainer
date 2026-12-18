@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { shell } = require('electron');
-const { parseLaunchArgs, isAllowedLaunchUri } = require('./utils');
+const { parseLaunchArgs, sanitizeLaunchEnv, isAllowedLaunchUri } = require('./utils');
 
 const runningSessions = new Map();
 
@@ -176,11 +176,14 @@ async function launchGame(game, settings = {}, mainWindow = null, onSessionEnd =
 
   const cwd = game.installDir && fs.existsSync(game.installDir) ? game.installDir : path.dirname(game.path);
   const args = parseLaunchArgs(game.launchArgs);
+  const customEnv = sanitizeLaunchEnv(game.launchEnv);
+  const hasCustomEnv = Object.keys(customEnv).length > 0;
 
   let child;
   try {
     child = spawn(game.path, args, {
       cwd,
+      ...(hasCustomEnv ? { env: { ...process.env, ...customEnv } } : {}),
       detached: false,
       windowsHide: false,
       stdio: 'ignore',

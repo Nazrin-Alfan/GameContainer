@@ -29,7 +29,7 @@ export function TelemetryPill({ suspended = false, gamepadConnected = false, cla
 
   return (
     <div
-      className={`hidden lg:inline-flex items-center gap-2 px-2.5 h-[30px] rounded-[9px] bg-[#0D2405]/75 backdrop-blur-md border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] unr-terminal text-[16px] leading-none text-[#DCEBD2] ${className}`}
+      className={`hidden lg:inline-flex items-center gap-2 px-2.5 h-[30px] rounded-[9px] bg-[#0D2405]/90 border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] unr-terminal text-[16px] leading-none text-[#DCEBD2] ${className}`}
       title="Telemetri Sistem Live"
     >
       {stats && (

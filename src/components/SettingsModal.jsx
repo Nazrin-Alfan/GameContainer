@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CloseIcon,
   CpuIcon,
@@ -135,6 +135,29 @@ export function SettingsModal({
   onImportJson,
 }) {
   const [tab, setTab] = useState(initialTab); // 'general' | 'library' | 'keys' | 'backup'
+  const modalRef = useRef(null);
+
+  useEffect(() => {
+    const focusFirst = () => {
+      const el = modalRef.current?.querySelector('[data-nav-item]:not([disabled]), button:not([disabled])');
+      if (el && typeof el.focus === 'function') el.focus({ preventScroll: true });
+    };
+    const raf = window.requestAnimationFrame(focusFirst);
+    const tabs = ['general', 'library', 'ai', 'mobile', 'keys', 'backup'];
+    const onTabSwitch = (e) => {
+      if (e.detail?.modal !== 'settings') return;
+      setTab((cur) => {
+        const idx = Math.max(0, tabs.indexOf(cur));
+        const next = e.detail.dir === 'nextTab' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+        return tabs[next];
+      });
+    };
+    window.addEventListener('gc-modal-tab', onTabSwitch);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('gc-modal-tab', onTabSwitch);
+    };
+  }, []);
   const normalizeSnapshot = (val) =>
     JSON.stringify({
       ...(val || {}),
@@ -503,27 +526,30 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="unr-modal-panel w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
-        <span className="unr-corner unr-corner--tl" />
-        <span className="unr-corner unr-corner--tr" />
-        <span className="unr-corner unr-corner--bl" />
-        <span className="unr-corner unr-corner--br" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+      <div
+        ref={modalRef}
+        data-modal-root="settings"
+        role="dialog"
+        aria-modal="true"
+        className="unr-modal-panel w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
-          <h2 className="unr-tech text-sm text-white">PENGATURAN UNRENDERED LAUNCHER</h2>
+        <div className="shrink-0 unr-modal-header flex items-center justify-between px-6 py-3.5">
+          <h2 className="unr-tech text-xs text-white tracking-wider">PENGATURAN</h2>
           <button
             type="button"
+            data-nav-item="true"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-[#D8FF3D] hover:bg-white/8"
+            className="gb-focus w-8 h-8 rounded-lg flex items-center justify-center text-[#DCEBD2]/70 hover:text-[var(--theme-accent)] hover:bg-white/10 transition"
             aria-label="Tutup Pengaturan"
           >
             <CloseIcon className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Category Tabs */}
-        <div className="shrink-0 flex items-center gap-1 px-6 pt-2.5 border-b border-white/10 bg-[#041000]/40 overflow-x-auto no-scrollbar">
+        {/* Category Pill Tabs */}
+        <div className="shrink-0 flex items-center gap-1.5 px-6 py-2.5 border-b border-white/8 bg-[rgba(var(--theme-deep-rgb),0.4)] overflow-x-auto no-scrollbar">
           {[
             { id: 'general', label: 'Umum & Launch' },
             { id: 'library', label: 'Launcher & Emulator' },
@@ -535,11 +561,12 @@ export function SettingsModal({
             <button
               key={t.id}
               type="button"
+              data-nav-item="true"
               onClick={() => setTab(t.id)}
-              className={`shrink-0 whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold border-b-2 transition ${
+              className={`gb-focus shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs transition ${
                 tab === t.id
-                  ? 'border-[#D8FF3D] text-white'
-                  : 'border-transparent text-[#DCEBD2]/65 hover:text-white'
+                  ? 'bg-[var(--theme-accent)] text-[var(--theme-on-accent)] font-bold shadow-sm'
+                  : 'text-[#DCEBD2]/70 hover:text-white hover:bg-white/8 font-semibold'
               }`}
             >
               {t.label}
@@ -644,6 +671,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {[
                       { id: 'unrendered', name: 'UNRENDERED (Default)', desc: 'Phosphor emerald, lime #D8FF3D & ordered-dither' },
+                      { id: 'cinema-vault', name: 'Cinema Vault', desc: 'Obsidian gelap #080A0C sinematik & aksen volt #D8FF3D' },
                       { id: 'obsidian-ps5', name: 'Obsidian Cinema', desc: 'Biru obsidian gelap & sutra perak konsol' },
                       { id: 'cyber-deck', name: 'Neon Cyber Deck', desc: 'Grid perspektif cyan & magenta' },
                       { id: 'frosted-glass', name: 'Frosted Emerald', desc: 'Kaca buram mint & violet bercahaya' },
@@ -677,6 +705,7 @@ export function SettingsModal({
                     })}
                   </div>
 
+                  {form.aiEnabled && (
                   <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/65 border border-white/10">
                     <div>
                       <div className="text-sm font-medium text-white">Mode Kapsul AI In-Game (188×44)</div>
@@ -692,6 +721,7 @@ export function SettingsModal({
                       <option value="hidden">Sembunyikan (Buka via Hotkey)</option>
                     </select>
                   </div>
+                  )}
 
                   <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#041000]/60 border border-white/10 cursor-pointer">
                     <div>
@@ -1377,6 +1407,25 @@ export function SettingsModal({
 
           {tab === 'ai' && (
             <div className="space-y-5">
+              <label className="flex items-center justify-between gap-4 p-4 rounded-xl bg-[#0D2405]/90 border border-[#D8FF3D]/35 cursor-pointer">
+                <div>
+                  <div className="text-sm font-bold text-white flex items-center gap-2">
+                    <SparklesIcon className="w-4 h-4 text-[#D8FF3D]" />
+                    Aktifkan Fitur AI Companion (Opsional)
+                  </div>
+                  <p className="text-xs text-[#DCEBD2]/70 mt-0.5 leading-relaxed">
+                    Saat nonaktif, seluruh tombol/tab AI, kapsul melayang, dan shortcut global <code className="text-[#D8FF3D] font-mono">Ctrl+Shift+A/T/B</code> disembunyikan agar tidak mengganggu. Launcher, Peta, Game Bar, Catatan, dan Crash Log tetap berjalan penuh.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.aiEnabled)}
+                  onChange={(e) => setForm((p) => ({ ...p, aiEnabled: e.target.checked }))}
+                  className="w-5 h-5 accent-[#D8FF3D] shrink-0"
+                />
+              </label>
+
+              <div className={!form.aiEnabled ? 'opacity-45 pointer-events-none select-none space-y-5' : 'space-y-5'}>
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1712,6 +1761,8 @@ export function SettingsModal({
                 </div>
               )}
 
+              </div>
+
               {/* Detected PC Hardware Profile */}
               <div className="p-4 rounded-xl bg-[#041000]/80 border border-white/10 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -1778,7 +1829,7 @@ export function SettingsModal({
                       Aktifkan Mobile Companion (Wi-Fi Lokal)
                     </div>
                     <p className="text-xs text-[#DCEBD2]/65 mt-0.5">
-                      Kontrol AI Companion &amp; seluruh Game Bar dari browser HP tanpa install aplikasi (PWA) dalam satu jaringan Wi-Fi.
+                      {form.aiEnabled ? 'Kontrol AI Companion & seluruh Game Bar' : 'Kontrol Game Bar, Peta, Audio & Catatan'} dari browser HP tanpa install aplikasi (PWA) dalam satu jaringan Wi-Fi.
                     </p>
                   </div>
                 </div>
@@ -2145,7 +2196,7 @@ export function SettingsModal({
           </div>
 
           {/* Sticky Footer */}
-          <div className="shrink-0 flex items-center justify-between gap-3 px-6 py-3.5 border-t border-white/10 bg-[#041000]/85">
+          <div className="shrink-0 unr-modal-footer flex items-center justify-between gap-3 px-6 py-3.5">
             <div className="flex items-center gap-2 text-xs min-w-0">
               {hasUnsavedChanges ? (
                 <>
@@ -2159,17 +2210,19 @@ export function SettingsModal({
             <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
+                data-nav-item="true"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-[#12340A] hover:bg-[#173B0D] border border-white/10 text-sm font-medium text-[#DCEBD2]/80 hover:text-white"
+                className="gb-focus px-4 py-2 rounded-[10px] unr-modal-surface hover:border-white/25 text-xs font-semibold text-[#DCEBD2]/85 hover:text-white transition"
               >
                 {hasUnsavedChanges ? 'Batal' : 'Tutup'}
               </button>
               <button
                 type="submit"
-                className={`px-5 py-2 rounded-xl text-sm font-extrabold transition ${
+                data-nav-item="true"
+                className={`gb-focus px-5 py-2 rounded-[10px] text-xs font-extrabold transition ${
                   hasUnsavedChanges
-                    ? 'bg-[#D8FF3D] hover:bg-[#E4FF75] text-[#071801] shadow-[2px_2px_0_#020800]'
-                    : 'bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 text-[#D8FF3D]'
+                    ? 'bg-[var(--theme-accent)] hover:brightness-110 text-[var(--theme-on-accent)]'
+                    : 'unr-modal-surface border-[rgba(var(--theme-accent-rgb),0.4)] text-[var(--theme-accent)]'
                 }`}
               >
                 Simpan Pengaturan

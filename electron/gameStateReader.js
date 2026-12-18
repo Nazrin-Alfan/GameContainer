@@ -1536,6 +1536,7 @@ async function readGameProgressState(game, settings = {}, { pid = 0, userDataDir
       return finalizeStateResult({
         ok: true,
         gameType: saveState.gameType || ramState.gameType,
+        sourceMode: saveState.sourceMode || '',
         ramAttached: true,
         ramProfileAvailable: true,
         ramProfileTitle: matchedRamProf?.title || '',

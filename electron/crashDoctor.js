@@ -7,6 +7,7 @@ const {
   isGoodDirNameMatch,
   detectUnrealProjectNames,
 } = require('./stateAnalyzer');
+const { detectRequiredRuntimes, checkGameRuntimesLive } = require('./winRuntimes');
 
 const PRIMARY_CRASH_SIGNATURE_RE =
   /(?:Fatal error|LowLevelFatalError|Unhandled Exception|EXCEPTION_ACCESS_VIOLATION|0xc0000005|0xc0000409|DXGI_ERROR_DEVICE_REMOVED|DXGI_ERROR_DEVICE_HUNG|Out of video memory|GPU Crash|Assertion failed|NullReferenceException|Segmentation fault|SIGSEGV|D3D12.*failed|D3D11.*failed)/i;
@@ -331,8 +332,24 @@ function detectGameCrashLogs(
     report.summary = 'Tidak ditemukan crash log terbaru.';
   }
 
+  report.requiredRuntimes = game?.installDir ? detectRequiredRuntimes(game.installDir) : [];
+  report.missingRuntimes = [];
   report.diagnosePrompt = buildCrashDiagnosePrompt(game, report);
   return report;
+}
+
+async function enrichCrashReportWithRuntimes(report, game) {
+  if (!report || !game?.installDir) return report;
+  try {
+    const rt = await checkGameRuntimesLive(game.installDir);
+    return {
+      ...report,
+      requiredRuntimes: rt.required.map((r) => r.id),
+      missingRuntimes: rt.missing,
+    };
+  } catch {
+    return report;
+  }
 }
 
 module.exports = {
@@ -342,4 +359,5 @@ module.exports = {
   extractCrashSnippet,
   buildCrashDiagnosePrompt,
   detectGameCrashLogs,
+  enrichCrashReportWithRuntimes,
 };

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CloseIcon, CpuIcon, RotateCcwIcon, SparklesIcon } from './Icons.jsx';
 
 export function GameOptimizerModal({
   game,
+  aiEnabled = false,
   onClose,
   onAskAiOptimize,
   onToast,
@@ -11,6 +12,15 @@ export function GameOptimizerModal({
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [rollingBackId, setRollingBackId] = useState('');
+  const modalRef = useRef(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const first = modalRef.current?.querySelector('[data-nav-item]:not([disabled]), button:not([disabled])');
+      if (first && typeof first.focus === 'function') first.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading]);
 
   useEffect(() => {
     if (!game?.id) return undefined;
@@ -72,29 +82,34 @@ export function GameOptimizerModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="unr-modal-panel w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
-        <span className="unr-corner unr-corner--tl" />
-        <span className="unr-corner unr-corner--tr" />
-        <span className="unr-corner unr-corner--bl" />
-        <span className="unr-corner unr-corner--br" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-4">
+      <div
+        ref={modalRef}
+        data-modal-root="optimizer"
+        role="dialog"
+        aria-modal="true"
+        className="unr-modal-panel w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#D8FF3D]/16 bg-[#041000]/70">
+        <div className="shrink-0 unr-modal-header flex items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#12340A] border border-[#D8FF3D]/60 flex items-center justify-center text-[#D8FF3D] shrink-0">
+            <div className="w-8 h-8 rounded-lg unr-modal-surface flex items-center justify-center text-[var(--theme-accent)] shrink-0">
               <CpuIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="unr-tech text-sm text-white truncate">OPTIMASI PC // {game.name.toUpperCase()}</h2>
-              <p className="text-[11px] text-[#DCEBD2]/70">
-                Profil spesifikasi PC, scanner file config game, preset AI, &amp; rollback backup otomatis.
+              <h2 className="unr-tech text-xs text-white truncate tracking-wider">OPTIMASI PC · {game.name.toUpperCase()}</h2>
+              <p className="text-[11px] text-[#DCEBD2]/65">
+                {aiEnabled
+                  ? 'Profil PC, scanner config game, preset AI, & rollback backup.'
+                  : 'Profil PC, scanner config game, & rollback backup.'}
               </p>
             </div>
           </div>
           <button
             type="button"
+            data-nav-item="true"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#DCEBD2]/70 hover:text-[#D8FF3D] hover:bg-white/8"
+            className="gb-focus w-8 h-8 rounded-lg flex items-center justify-center text-[#DCEBD2]/70 hover:text-[var(--theme-accent)] hover:bg-white/10 transition"
             aria-label="Tutup Optimasi"
           >
             <CloseIcon className="w-4 h-4" />
@@ -111,9 +126,9 @@ export function GameOptimizerModal({
             <>
               {/* PC & Game Match Card */}
               {scanData && (
-                <div className="p-4 rounded-lg bg-[#041000]/80 border border-white/10 space-y-3">
+                <div className="p-4 rounded-[10px] unr-modal-surface space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="unr-kicker text-[7.5px] text-[#D8FF3D]">// PROFIL PC &amp; ENGINE GAME</span>
+                    <span className="unr-kicker text-[7px] text-[var(--theme-accent)]">PROFIL PC &amp; ENGINE GAME</span>
                     <div className="flex items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded bg-[#12340A] border border-[#D8FF3D]/45 text-[10px] font-semibold text-[#D8FF3D]">
                         {scanData.detectedEngine}
@@ -162,23 +177,25 @@ export function GameOptimizerModal({
               )}
 
               {/* 1-Click Target Presets with AI */}
+              {aiEnabled && onAskAiOptimize && (
               <div className="space-y-2.5">
-                <div className="unr-kicker text-[7.5px] text-[#C7A6FF]">
-                  // PILIH TARGET OPTIMASI (DIPROSES AI COMPANION)
+                <div className="unr-kicker text-[7px] text-[#C7A6FF]">
+                  TARGET OPTIMASI (AI COMPANION)
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {presets.map((p) => (
                     <button
                       key={p.id}
                       type="button"
+                      data-nav-item="true"
                       onClick={() => {
                         onClose();
                         onAskAiOptimize?.(game, p.prompt);
                       }}
-                      className="p-3.5 rounded-lg bg-[#0D2405] hover:bg-[#12340A] border border-white/12 hover:border-[#D8FF3D]/65 text-left transition group"
+                      className="gb-focus p-3.5 rounded-[10px] unr-modal-surface hover:border-[rgba(var(--theme-accent-rgb),0.55)] text-left transition group"
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-xs font-bold text-white group-hover:text-[#D8FF3D]">{p.title}</span>
+                        <span className="text-xs font-bold text-white group-hover:text-[var(--theme-accent)]">{p.title}</span>
                         <SparklesIcon className="w-3.5 h-3.5 text-[#884CFA]" />
                       </div>
                       <p className="text-[11px] text-[#DCEBD2]/70 leading-relaxed">{p.desc}</p>
@@ -186,12 +203,13 @@ export function GameOptimizerModal({
                   ))}
                 </div>
               </div>
+              )}
 
               {/* Discovered Config Files */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="unr-kicker text-[7.5px] text-[#DCEBD2]/75">
-                    // FILE KONFIGURASI TERDETEKSI ({scanData?.configFiles?.length || 0})
+                  <span className="unr-kicker text-[7px] text-[#DCEBD2]/65">
+                    FILE KONFIGURASI TERDETEKSI ({scanData?.configFiles?.length || 0})
                   </span>
                 </div>
                 {scanData?.configFiles?.length > 0 ? (
@@ -199,19 +217,21 @@ export function GameOptimizerModal({
                     {scanData.configFiles.map((cf) => (
                       <div
                         key={cf.path}
-                        className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#041000]/80 border border-white/10 text-xs"
+                        className="flex items-center justify-between gap-3 px-3 py-2 rounded-[10px] unr-modal-surface text-xs"
                       >
                         <div className="min-w-0">
                           <div className="font-semibold text-white truncate">{cf.name}</div>
                           <div className="text-[10px] font-mono text-[#DCEBD2]/60 truncate">{cf.path}</div>
                         </div>
-                        <span className="text-[10px] text-[#D8FF3D] shrink-0">{cf.sizeKb} KB</span>
+                        <span className="text-[10px] text-[var(--theme-accent)] shrink-0">{cf.sizeKb} KB</span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="p-3 rounded-lg bg-[#041000]/65 border border-dashed border-white/15 text-[11px] text-[#DCEBD2]/70">
-                    Belum ada file `.ini`/`.json` terdeteksi sebelum game pertama kali dijalankan, atau game menyimpan konfigurasi di registry/menu in-game. Klik salah satu target di atas agar AI tetap memberi panduan setting menu grafis in-game &amp; launch arguments.
+                  <div className="p-3 rounded-[10px] unr-modal-surface border-dashed text-[11px] text-[#DCEBD2]/70">
+                    {aiEnabled
+                      ? 'Belum ada file `.ini`/`.json` terdeteksi sebelum game pertama kali dijalankan, atau game menyimpan konfigurasi di registry/menu in-game. Klik salah satu target di atas agar AI tetap memberi panduan setting menu grafis in-game & launch arguments.'
+                      : 'Belum ada file `.ini`/`.json` terdeteksi sebelum game pertama kali dijalankan, atau game menyimpan konfigurasi di registry/menu in-game.'}
                   </div>
                 )}
               </div>
@@ -219,14 +239,14 @@ export function GameOptimizerModal({
               {/* Backups & Rollback */}
               {backups.length > 0 && (
                 <div className="space-y-2">
-                  <div className="unr-kicker text-[7.5px] text-[#DCEBD2]/75">
-                    // RIWAYAT PATCH &amp; ROLLBACK
+                  <div className="unr-kicker text-[7px] text-[#DCEBD2]/65">
+                    RIWAYAT PATCH &amp; ROLLBACK
                   </div>
                   <div className="space-y-2">
                     {backups.map((b) => (
                       <div
                         key={b.id}
-                        className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#041000]/80 border border-white/10 text-xs"
+                        className="flex items-center justify-between gap-3 p-3 rounded-[10px] unr-modal-surface text-xs"
                       >
                         <div className="min-w-0">
                           <div className="font-semibold text-white truncate">{b.reason}</div>
@@ -234,11 +254,12 @@ export function GameOptimizerModal({
                         </div>
                         <button
                           type="button"
+                          data-nav-item="true"
                           disabled={b.restored || rollingBackId === b.id}
                           onClick={() => handleRollback(b.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#12340A] hover:bg-[#173B0D] border border-[#D8FF3D]/40 disabled:opacity-50 text-[11px] font-semibold text-white shrink-0"
+                          className="gb-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg unr-modal-surface hover:border-[var(--theme-accent)] disabled:opacity-50 text-[11px] font-semibold text-white shrink-0"
                         >
-                          <RotateCcwIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                          <RotateCcwIcon className="w-3.5 h-3.5 text-[var(--theme-accent)]" />
                           {b.restored ? 'Sudah Rollback' : rollingBackId === b.id ? 'Mengembalikan...' : 'Rollback'}
                         </button>
                       </div>

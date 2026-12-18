@@ -167,21 +167,46 @@ function formatCompassHeading(deg) {
   return `${Math.round(d)}° ${dirs[idx]}`;
 }
 
-function HyruleTileGrid({ tilePreset, hdTiles = false }) {
-  const z = hdTiles ? 4 : tilePreset?.zoom || 3;
-  const cols = hdTiles ? 12 : tilePreset?.cols || 6;
-  const rows = hdTiles ? 10 : tilePreset?.rows || 5;
-  const baseUrl = tilePreset?.tileBaseUrl || 'https://objmap.zeldamods.org/game_files/maptex';
+function NativeTileGrid({ tilePreset, tileSpec, hdTiles = false }) {
+  const spec = tileSpec || null;
+  const z = spec
+    ? hdTiles
+      ? spec.hdZoom ?? Math.min(8, (spec.zoom || 3) + 1)
+      : spec.zoom ?? 3
+    : hdTiles
+      ? 4
+      : tilePreset?.zoom || 3;
+  const cols = spec
+    ? hdTiles
+      ? spec.hdCols ?? Math.min(32, (spec.cols || 6) * 2)
+      : spec.cols || 6
+    : hdTiles
+      ? 12
+      : tilePreset?.cols || 6;
+  const rows = spec
+    ? hdTiles
+      ? spec.hdRows ?? Math.min(32, (spec.rows || 5) * 2)
+      : spec.rows || 5
+    : hdTiles
+      ? 10
+      : tilePreset?.rows || 5;
+  const template =
+    spec?.template ||
+    `${(tilePreset?.tileBaseUrl || 'https://objmap.zeldamods.org/game_files/maptex').replace(/\/+$/, '')}/{z}/{x}/{y}.png`;
 
   const tiles = useMemo(() => {
     const arr = [];
     for (let y = 0; y < rows; y += 1) {
       for (let x = 0; x < cols; x += 1) {
-        arr.push({ x, y, url: `${baseUrl}/${z}/${x}/${y}.png` });
+        const url = template
+          .replace(/\{z\}/gi, String(z))
+          .replace(/\{x\}/gi, String(x))
+          .replace(/\{y\}/gi, String(y));
+        arr.push({ x, y, url });
       }
     }
     return arr;
-  }, [baseUrl, z, cols, rows]);
+  }, [template, z, cols, rows]);
 
   return (
     <div
@@ -354,6 +379,7 @@ export function InteractiveMapPanel({
 
   // Native Map Pack + Save Auto-Hide state
   const [nativePack, setNativePack] = useState(null);
+  const [activeLayerId, setActiveLayerId] = useState('');
   const [saveCollectedIds, setSaveCollectedIds] = useState([]);
   const [saveStats, setSaveStats] = useState({});
   const [saveLabel, setSaveLabel] = useState('');
@@ -439,7 +465,41 @@ export function InteractiveMapPanel({
 
   const activeUrl = bundle?.activeUrl || '';
   const hasGpsTileMode = Boolean(tilePreset);
-  const isNativeCapable = Boolean(bundle?.hasNativePack || nativePack || tilePreset || bundle?.localImageDataUrl);
+  const packLayers = useMemo(
+    () => (Array.isArray(nativePack?.layers) ? nativePack.layers : []),
+    [nativePack]
+  );
+
+  useEffect(() => {
+    if (packLayers.length === 0) {
+      setActiveLayerId('');
+      return;
+    }
+    const cfgLayer = config.activeLayerId;
+    if (cfgLayer && packLayers.some((l) => l.id === cfgLayer)) {
+      setActiveLayerId(cfgLayer);
+    } else if (!activeLayerId || !packLayers.some((l) => l.id === activeLayerId)) {
+      setActiveLayerId(packLayers[0].id);
+    }
+  }, [packLayers, config.activeLayerId, activeLayerId]);
+
+  useEffect(() => {
+    if (!autoFollow || !gps?.position?.layerId || packLayers.length === 0) return;
+    if (packLayers.some((l) => l.id === gps.position.layerId) && activeLayerId !== gps.position.layerId) {
+      setActiveLayerId(gps.position.layerId);
+    }
+  }, [autoFollow, gps?.position?.layerId, packLayers, activeLayerId]);
+
+  const activeLayer = useMemo(
+    () => packLayers.find((l) => l.id === activeLayerId) || packLayers[0] || null,
+    [packLayers, activeLayerId]
+  );
+  const activeTileSpec = activeLayer?.tileSpec || nativePack?.tileSpec || null;
+  const activeLayerImageUrl = activeLayer?.imageUrl || '';
+
+  const isNativeCapable = Boolean(
+    bundle?.hasNativePack || nativePack || tilePreset || bundle?.localImageDataUrl || activeTileSpec || activeLayerImageUrl
+  );
   const mode =
     config.mode === 'web'
       ? 'web'
@@ -451,7 +511,9 @@ export function InteractiveMapPanel({
             ? 'web'
             : 'native';
   const isNativeMode = mode === 'native';
-  const useTileGrid = Boolean(isNativeMode && !bundle?.localImageDataUrl && tilePreset);
+  const useTileGrid = Boolean(
+    isNativeMode && !bundle?.localImageDataUrl && !activeLayerImageUrl && (activeTileSpec || tilePreset)
+  );
   const localPins = Array.isArray(config.localPins) ? config.localPins : [];
   const hideCompleted = config.hideCompleted !== false;
   const hiddenCategories = useMemo(
@@ -466,7 +528,24 @@ export function InteractiveMapPanel({
   const saveCollectedSet = useMemo(() => new Set(saveCollectedIds), [saveCollectedIds]);
   const activeWaypoint = config.activeWaypoint || null;
 
-  const nativeBounds = nativePack?.bounds || tilePreset?.bounds || null;
+  const nativeBounds = activeLayer?.bounds || nativePack?.bounds || tilePreset?.bounds || null;
+  const surfaceAspectRatio = useMemo(() => {
+    if (activeTileSpec?.cols && activeTileSpec?.rows) {
+      return `${activeTileSpec.cols} / ${activeTileSpec.rows}`;
+    }
+    if (tilePreset?.cols && tilePreset?.rows) {
+      return `${tilePreset.cols} / ${tilePreset.rows}`;
+    }
+    if (nativeBounds) {
+      const spanX = Math.abs(nativeBounds.maxX - nativeBounds.minX);
+      const spanZ = Math.abs(nativeBounds.maxZ - nativeBounds.minZ);
+      if (spanX > 0 && spanZ > 0) {
+        const ratio = Math.max(0.55, Math.min(2, spanX / spanZ));
+        return ratio.toFixed(3);
+      }
+    }
+    return '6 / 5';
+  }, [activeTileSpec, tilePreset, nativeBounds]);
   const nativeCategoryColors = useMemo(() => {
     const map = {};
     for (const c of nativePack?.categories || []) {
@@ -491,9 +570,11 @@ export function InteractiveMapPanel({
     if (!projectedMarkers.length) return [];
     const q = searchQuery.trim().toLowerCase();
     const hiddenSet = new Set(hiddenCategories);
+    const activeLayerKey = packLayers.length > 0 && activeLayer?.id ? activeLayer.id : '';
     return projectedMarkers.filter((m) => {
       const isWp = activeWaypoint?.id === m.id;
       if (!isWp) {
+        if (activeLayerKey && m.layer && m.layer !== activeLayerKey) return false;
         if (hiddenSet.has(m.cat)) return false;
         if (hideCompleted && completedMarkerSet.has(m.id)) return false;
         if (minimap && m.cat === 'korok' && zoom < 2) return false;
@@ -503,7 +584,7 @@ export function InteractiveMapPanel({
       }
       return true;
     });
-  }, [projectedMarkers, hiddenCategories, hideCompleted, completedMarkerSet, activeWaypoint?.id, minimap, zoom, searchQuery]);
+  }, [projectedMarkers, packLayers.length, activeLayer?.id, hiddenCategories, hideCompleted, completedMarkerSet, activeWaypoint?.id, minimap, zoom, searchQuery]);
 
   useEffect(() => {
     setMobileCenterHash('');
@@ -742,9 +823,10 @@ export function InteractiveMapPanel({
 
   // Compact Mini-Map HUD view (inside PinnedHudOverlay)
   if (minimap) {
-    const canRenderCanvasGps = isNativeMode && Boolean(bundle?.localImageDataUrl || tilePreset || nativePack);
+    const canRenderCanvasGps =
+      isNativeMode && Boolean(bundle?.localImageDataUrl || tilePreset || nativePack || activeTileSpec || activeLayerImageUrl);
     const webTargetUrl = activeUrl || presets[0]?.url || '';
-    const hasLocalOption = Boolean(bundle?.localImageDataUrl || tilePreset || nativePack);
+    const hasLocalOption = Boolean(bundle?.localImageDataUrl || tilePreset || nativePack || activeTileSpec || activeLayerImageUrl);
     return (
       <div className="rounded-[10px] bg-[#041000]/94 border border-[#D8FF3D]/50 overflow-hidden flex flex-col">
         <div className="px-2.5 py-1.5 border-b border-white/10 bg-[#0D2405]/92 flex items-center justify-between gap-1.5">
@@ -822,9 +904,16 @@ export function InteractiveMapPanel({
         >
           {canRenderCanvasGps ? (
             <>
-              <div style={canvasTransform} className="relative w-[220px] aspect-[6/5]">
+              <div style={{ ...canvasTransform, aspectRatio: surfaceAspectRatio }} className="relative w-[220px]">
                 {useTileGrid ? (
-                  <HyruleTileGrid tilePreset={tilePreset} />
+                  <NativeTileGrid tilePreset={tilePreset} tileSpec={activeTileSpec} />
+                ) : activeLayerImageUrl ? (
+                  <img
+                    src={activeLayerImageUrl}
+                    alt={activeLayer?.label || 'Mini Map'}
+                    draggable={false}
+                    className="w-full h-full object-fill pointer-events-none"
+                  />
                 ) : bundle?.localImageDataUrl ? (
                   <img
                     src={bundle.localImageDataUrl}
@@ -1130,6 +1219,18 @@ export function InteractiveMapPanel({
               </button>
             )}
 
+            {onAskAiFindMap && !isMobileRemote && activeUrl && (
+              <button
+                type="button"
+                onClick={() => onAskAiFindMap(bundle?.gameName || gameName, 'import_web', activeUrl)}
+                title="Minta AI menginspeksi endpoint open-source peta ini dan mengimpornya menjadi Peta Native offline"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D8FF3D]/18 hover:bg-[#D8FF3D]/30 border border-[#D8FF3D]/55 text-[10.5px] font-semibold text-[#D8FF3D]"
+              >
+                <SparklesIcon className="w-3 h-3" />
+                <span>Impor ke Peta Native</span>
+              </button>
+            )}
+
             {activeUrl && (
               <>
                 <button
@@ -1272,7 +1373,9 @@ export function InteractiveMapPanel({
               Belum Ada Preset Peta untuk {bundle?.gameName || gameName}
             </div>
             <p className="text-xs text-[#DCEBD2]/70 max-w-md leading-relaxed">
-              Kamu bisa meminta AI mencarikan peta interaktif komunitas di internet, menempel Custom URL sendiri, atau memuat file gambar peta lokal untuk mode offline + GPS/pin.
+              {onAskAiFindMap
+                ? 'Kamu bisa meminta AI mencarikan peta interaktif komunitas di internet, menempel Custom URL sendiri, atau memuat file gambar peta lokal untuk mode offline + GPS/pin.'
+                : 'Kamu bisa menempel Custom URL peta interaktif komunitas sendiri, atau memuat file gambar peta lokal untuk mode offline + GPS/pin.'}
             </p>
             <div className="flex items-center gap-2 flex-wrap justify-center">
               {onAskAiFindMap && (
@@ -1344,6 +1447,33 @@ export function InteractiveMapPanel({
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  {packLayers.length > 1 && (
+                    <div className="inline-flex rounded-md bg-[#041000] border border-white/15 p-0.5 gap-0.5">
+                      {packLayers.map((layer) => {
+                        const isAct = activeLayer?.id === layer.id;
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveLayerId(layer.id);
+                              if (gpsPos?.layerId && gpsPos.layerId !== layer.id) {
+                                setAutoFollow(false);
+                              }
+                              updateMapConfig({ activeLayerId: layer.id });
+                            }}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${
+                              isAct
+                                ? 'bg-[#D8FF3D] text-[#071801]'
+                                : 'text-[#DCEBD2]/75 hover:text-white'
+                            }`}
+                          >
+                            {layer.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <input
                     type="text"
                     value={searchQuery}
@@ -1363,6 +1493,11 @@ export function InteractiveMapPanel({
                   >
                     {hideCompleted ? 'Auto-Hide Selesai: ON' : 'Auto-Hide: OFF'}
                   </button>
+                  {nativePack.attribution && (
+                    <span className="text-[9.5px] text-[#DCEBD2]/55 truncate max-w-[140px]" title={nativePack.attribution}>
+                      Sumber: {nativePack.attribution}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -1379,18 +1514,25 @@ export function InteractiveMapPanel({
                   </button>
                 )}
 
-                {!nativePack && !tilePreset && onAskAiFindMap && !isMobileRemote && (
+                {onAskAiFindMap && !isMobileRemote && (
                   <button
                     type="button"
-                    onClick={() => onAskAiFindMap(bundle?.gameName || gameName, 'native')}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#884CFA]/25 hover:bg-[#884CFA]/40 border border-[#884CFA]/55 text-[10.5px] font-semibold text-[#E8DCFF]"
+                    onClick={() =>
+                      onAskAiFindMap(
+                        bundle?.gameName || gameName,
+                        activeUrl ? 'import_web' : 'native',
+                        activeUrl || ''
+                      )
+                    }
+                    title="Minta AI mengimpor peta web open-source atau merakit Peta Native lokal"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#D8FF3D]/18 hover:bg-[#D8FF3D]/30 border border-[#D8FF3D]/55 text-[10.5px] font-semibold text-[#D8FF3D]"
                   >
                     <SparklesIcon className="w-3 h-3 text-[#D8FF3D]" />
-                    <span>Rakit Peta via AI/REA</span>
+                    <span>Impor ke Peta Native</span>
                   </button>
                 )}
 
-                {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack) && !isMobileRemote && (
+                {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack || activeTileSpec || activeLayerImageUrl) && !isMobileRemote && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1440,7 +1582,7 @@ export function InteractiveMapPanel({
                 )}
               </div>
 
-              {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack) && (
+              {Boolean(bundle?.localImageDataUrl || tilePreset || nativePack || activeTileSpec || activeLayerImageUrl) && (
                 <div className="flex items-center gap-1 text-[10.5px]">
                   <button
                     type="button"
@@ -1474,7 +1616,7 @@ export function InteractiveMapPanel({
               )}
             </div>
 
-            {bundle?.localImageDataUrl || tilePreset || nativePack ? (
+            {bundle?.localImageDataUrl || tilePreset || nativePack || activeTileSpec || activeLayerImageUrl ? (
               <div
                 ref={viewportRef}
                 onWheel={(e) => {
@@ -1511,16 +1653,28 @@ export function InteractiveMapPanel({
                 }`}
               >
                 <div
-                  style={canvasTransform}
+                  style={{
+                    ...canvasTransform,
+                    ...(useTileGrid || (!bundle?.localImageDataUrl && (nativePack || activeLayerImageUrl))
+                      ? { aspectRatio: surfaceAspectRatio }
+                      : {}),
+                  }}
                   onClick={handleSurfaceClick}
                   className={`relative inline-block ${
-                    useTileGrid || (!bundle?.localImageDataUrl && nativePack)
-                      ? 'w-[min(88%,560px)] aspect-[6/5]'
+                    useTileGrid || (!bundle?.localImageDataUrl && (nativePack || activeLayerImageUrl))
+                      ? 'w-[min(88%,560px)]'
                       : 'max-w-full max-h-full'
                   }`}
                 >
                   {useTileGrid ? (
-                    <HyruleTileGrid tilePreset={tilePreset} hdTiles={hdTiles} />
+                    <NativeTileGrid tilePreset={tilePreset} tileSpec={activeTileSpec} hdTiles={hdTiles} />
+                  ) : activeLayerImageUrl ? (
+                    <img
+                      src={activeLayerImageUrl}
+                      alt={activeLayer?.label || 'Layer Peta Native'}
+                      draggable={false}
+                      className="w-full h-full object-contain pointer-events-none block"
+                    />
                   ) : bundle?.localImageDataUrl ? (
                     <img
                       src={bundle.localImageDataUrl}
@@ -1699,13 +1853,31 @@ export function InteractiveMapPanel({
                   Pilih file gambar peta (.png/.jpg/.webp) untuk membuka mode peta offline dengan zoom, geser, kalibrasi GPS 2-titik, &amp; pin tanpa batas.
                 </p>
                 {!isMobileRemote && (
-                  <button
-                    type="button"
-                    onClick={() => window.api?.mapPickLocalImage?.(keyId)}
-                    className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-xs font-bold"
-                  >
-                    Pilih Gambar Peta Lokal
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap justify-center">
+                    {onAskAiFindMap && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskAiFindMap(
+                            bundle?.gameName || gameName,
+                            activeUrl ? 'import_web' : 'native',
+                            activeUrl || ''
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#884CFA] hover:bg-[#7C3AED] text-xs font-bold text-white"
+                      >
+                        <SparklesIcon className="w-3.5 h-3.5 text-[#D8FF3D]" />
+                        <span>Impor ke Peta Native (AI)</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => window.api?.mapPickLocalImage?.(keyId)}
+                      className="px-3 py-1.5 rounded-lg bg-[#D8FF3D] text-[#071801] text-xs font-bold"
+                    >
+                      Pilih Gambar Peta Lokal
+                    </button>
+                  </div>
                 )}
               </div>
             )}

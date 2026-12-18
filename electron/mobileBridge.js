@@ -516,7 +516,14 @@ function createMobileBridge(deps = {}) {
       res.end('Build frontend belum tersedia (jalankan npm run build).');
       return;
     }
-    const cleanRel = decodeURIComponent(pathname || '/').replace(/^\/+/, '');
+    let cleanRel;
+    try {
+      cleanRel = decodeURIComponent(pathname || '/').replace(/^\/+/, '');
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
     const rootResolved = path.resolve(distDir);
     let candidate = cleanRel ? path.resolve(rootResolved, cleanRel) : path.join(rootResolved, 'index.html');
 

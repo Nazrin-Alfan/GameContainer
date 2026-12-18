@@ -290,8 +290,11 @@ function buildCompanionSystemPrompt({
     '   - ```gc-tool {"tool":"find_files","root":"<folder di atas>","pattern":".ini"} ```',
     '   - ```gc-tool {"tool":"read_file","path":"<file path>","startLine":1,"maxLines":120} ```',
     '   - ```gc-tool {"tool":"search_in_files","root":"<folder di atas>","query":"ShadowQuality"} ```',
+    '9) Inspeksi struktur JSON/tile peta interaktif web open-source (untuk diubah jadi Peta Native lokal):',
+    '   ```gc-tool {"tool":"inspect_web_map","url":"https://..."} ```',
     'WAJIB: untuk fusion/weakness Persona 3 Reload / 5 Royal SELALU panggil tool persona_* terlebih dahulu (baca nama Persona dari teks atau tangkapan layar user).',
     'WAJIB: SELALU panggil scan_game_files / find_files / read_file terlebih dahulu sebelum mengusulkan path file dalam configure_game, add_game, atau patch_config — JANGAN pernah mengarang path!',
+    'WAJIB: Sebelum membuat import_native_map_recipe, SELALU panggil inspect_web_map terlebih dahulu untuk memverifikasi endpoint JSON & nama field nyata! Jika inspect_web_map melaporkan situs terproteksi/komersial (misal MapGenie/Cloudflare), gunakan set_game_map sebagai gantinya.',
     '',
     '=== AKSI OTOMATIS (OPSIONAL — BUTUH KONFIRMASI 1-KLIK PENGGUNA) ===',
     'Jika Anda menyarankan perubahan nyata di launcher/config atau merekomendasikan game dari library, sertakan blok fenced persis bertag ```gc-action di bagian akhir:',
@@ -332,9 +335,13 @@ function buildCompanionSystemPrompt({
     '```gc-action',
     '{"type":"set_game_map","gameId":"<id>","label":"Nama Peta","url":"https://...","reason":"Peta interaktif komunitas"}',
     '```',
-    '10) Merakit Paket Peta Native Lokal (gunakan saat kamu mengekstrak koordinat marker dari file game/REA/dataset):',
+    '10) Merakit Paket Peta Native Lokal (hanya untuk daftar marker kecil hasil ekstraksi file lokal/REA):',
     '```gc-action',
     '{"type":"save_native_map_pack","gameId":"<id>","label":"Nama Peta Native","bounds":{"minX":-6000,"maxX":6288,"minZ":-5000,"maxZ":5240},"categories":[{"id":"shrine","label":"Shrine","color":"#2FA8FF"}],"markers":[{"id":"m1","cat":"shrine","label":"Nama Titik","x":0,"z":0,"flag":""}],"reason":"Paket peta native lokal"}',
+    '```',
+    '11) Mengimpor Peta Web Open-Source ke Peta Native Lokal via Resep Deklaratif (WAJIB inspect_web_map dahulu — JANGAN ketik ribuan marker secara manual!):',
+    '```gc-action',
+    '{"type":"import_native_map_recipe","gameId":"<id>","label":"Nama Peta Native","attribution":"Nama Sumber Open-Source","sourceUrl":"https://...","bounds":{"minX":-5000,"maxX":5000,"minZ":-4000,"maxZ":4000},"tileSpec":{"template":"https://.../tiles/{z}/{x}/{y}.png","zoom":3,"cols":6,"rows":5},"layers":[{"id":"surface","label":"Surface","minY":-150,"maxY":600}],"categories":[{"id":"shrine","label":"Shrine","color":"#2FA8FF"}],"lookups":[{"id":"msg","url":"https://.../names.json"}],"sources":[{"url":"https://.../markers.json","itemsPath":"features","cat":"shrine","fields":{"id":"id","label":"properties.name","x":"geometry.coordinates.0","y":"properties.y","z":"geometry.coordinates.1"}}],"reason":"Impor peta web open-source ke Peta Native offline"}',
     '```'
   );
 
@@ -552,7 +559,15 @@ async function streamAiChat({
     const rawText = acpRes?.rawText || '';
     const noTools = extractAiToolCalls(rawText).cleanText;
     const { cleanText, proposals } = extractAiActionProposals(noTools);
-    return { rawText, text: cleanText, proposals, aborted: Boolean(acpRes?.aborted) };
+    return {
+      rawText,
+      text: cleanText,
+      proposals,
+      aborted: Boolean(acpRes?.aborted),
+      stopReason: acpRes?.stopReason || '',
+      deniedTools: Array.isArray(acpRes?.deniedTools) ? acpRes.deniedTools : [],
+      executedTools: Array.isArray(acpRes?.executedTools) ? acpRes.executedTools : [],
+    };
   }
 
   if (!cfg.model) {

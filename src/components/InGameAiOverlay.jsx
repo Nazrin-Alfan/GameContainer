@@ -69,7 +69,7 @@ export function InGameAiOverlay() {
     return () => clearTimeout(timer);
   }, [overlayState.expanded, settings.inGameCapsuleMode, stealthIdle]);
 
-  if (!overlayState.expanded && settings.inGameCapsuleMode === 'hidden') {
+  if (!settings.aiEnabled || (!overlayState.expanded && settings.inGameCapsuleMode === 'hidden')) {
     return null;
   }
 

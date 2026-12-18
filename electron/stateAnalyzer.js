@@ -10,7 +10,10 @@ const {
   extractUtf16Strings,
   extractAiStateProfileBlock,
   validateStateProfile,
+  loadStateProfile,
   saveStateProfile,
+  saveSharedDecoderTemplate,
+  tryMatchSharedDecoder,
   executeStateProfile,
 } = require('./stateProfileEngine');
 
@@ -58,8 +61,46 @@ const NOISY_APPDATA_DIRS = new Set([
   'microsoft', 'google', 'adobe', 'nvidia', 'amd', 'intel', 'packages', 'temp',
   'cache', 'programs', 'npm', 'electron', 'game-container', 'discord', 'spotify',
   'antigravity', 'local', 'locallow', 'roaming', 'my music', 'my pictures', 'my videos',
-  'windows', 'crashdumps', 'd3dscache', 'squirreltemp',
+  'windows', 'crashdumps', 'crashpad', 'crashreporter', 'crashreportclient', 'crashes',
+  'd3dscache', 'squirreltemp', 'steam', 'goldberg steamemu saves', 'gse saves',
+  'reloaded-mod-loader-ii',
 ]);
+
+const GENERIC_SINGLE_MATCH_WORDS = new Set([
+  'fantasy', 'legend', 'legends', 'desert', 'shadow', 'shadows', 'world', 'worlds',
+  'story', 'stories', 'online', 'reload', 'reloaded', 'chronicles', 'adventure',
+  'adventures', 'kingdom', 'kingdoms', 'dragon', 'monster', 'pocket', 'hunter',
+  'racing', 'enhanced', 'remake', 'remastered', 'definitive', 'launcher', 'studio',
+]);
+
+function isNoisyDirName(dirName = '') {
+  const low = String(dirName || '').trim().toLowerCase();
+  if (!low) return true;
+  if (NOISY_APPDATA_DIRS.has(low)) return true;
+  if (/^crash(?:pad|report|dumps|es)/i.test(low)) return true;
+  return false;
+}
+
+function foldAscii(text = '') {
+  return String(text || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function extractSequelMarkers(text = '') {
+  const rawTokens = foldAscii(text)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const markers = new Set();
+  for (const tok of rawTokens) {
+    if (/^(?:[2-9]|1[0-9]|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)$/i.test(tok)) {
+      markers.add(tok);
+    }
+  }
+  return markers;
+}
 
 function getGameRootDirs(game) {
   const roots = new Set();
@@ -83,24 +124,77 @@ function getGameRootDirs(game) {
 }
 
 function normalizeMatchTokens(text = '') {
-  return String(text || '')
-    .toLowerCase()
+  return foldAscii(text)
     .replace(/[^a-z0-9]+/g, ' ')
     .split(/\s+/)
     .filter((t) => t.length >= 3 && !['the', 'and', 'for', 'edition', 'win64', 'shipping', 'game', 'recomp'].includes(t));
 }
 
-function isGoodDirNameMatch(dirName = '', tokens = [], collapsedGameName = '') {
-  const low = String(dirName || '').toLowerCase();
+function isGoodDirNameMatch(dirName = '', tokens = [], collapsedGameName = '', exactAliases = [], gameName = '') {
+  if (isNoisyDirName(dirName)) return false;
+  const low = foldAscii(dirName);
   const collapsedDir = low.replace(/[^a-z0-9]/g, '');
   if (!collapsedDir) return false;
-  if (collapsedGameName && collapsedGameName.length >= 5 && (collapsedDir === collapsedGameName || (collapsedDir.length >= 6 && collapsedGameName.includes(collapsedDir)))) {
+
+  const gameMarkers = extractSequelMarkers(gameName || tokens.join(' '));
+  const dirMarkers = extractSequelMarkers(dirName);
+  if (gameMarkers.size > 0 && dirMarkers.size > 0) {
+    let sharedMarker = false;
+    for (const m of dirMarkers) {
+      if (gameMarkers.has(m)) {
+        sharedMarker = true;
+        break;
+      }
+    }
+    if (!sharedMarker) return false;
+  }
+
+  if (collapsedGameName && collapsedGameName.length >= 4 && collapsedDir === collapsedGameName) {
     return true;
   }
-  for (const tok of tokens) {
-    if (low === tok || collapsedDir === tok) return true;
-    if (tok.length >= 4 && collapsedDir.includes(tok)) return true;
-    if (collapsedDir.length >= 5 && tok.length >= 5 && tok.includes(collapsedDir)) return true;
+  const aliasSet = new Set(
+    (Array.isArray(exactAliases) ? exactAliases : [])
+      .map((a) => foldAscii(a).replace(/[^a-z0-9]/g, ''))
+      .filter((a) => a.length >= 3)
+  );
+  if (aliasSet.has(collapsedDir)) {
+    return true;
+  }
+
+  const gameTokens = Array.isArray(tokens) ? tokens : [];
+  const tokenSet = new Set(gameTokens);
+  const adjacentPairSet = new Set();
+  for (let i = 0; i + 1 < gameTokens.length; i += 1) {
+    adjacentPairSet.add(`${gameTokens[i]}${gameTokens[i + 1]}`);
+  }
+
+  const dirTokens = low
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !['the', 'and', 'for', 'edition', 'win64', 'shipping', 'game', 'recomp'].includes(t));
+  if (dirTokens.length === 0) return false;
+
+  let hits = 0;
+  let hasCompoundPairHit = false;
+  for (const dt of dirTokens) {
+    if (tokenSet.has(dt) || aliasSet.has(dt)) {
+      hits += 1;
+    } else if (dt.length >= 7 && adjacentPairSet.has(dt)) {
+      hits += 1;
+      hasCompoundPairHit = true;
+    }
+  }
+
+  if (dirTokens.length >= 2) {
+    if (hasCompoundPairHit && hits >= 1) return true;
+    return hits >= 2 && hits / dirTokens.length >= 0.6;
+  }
+
+  const single = dirTokens[0];
+  if (aliasSet.has(single)) return true;
+  if (gameTokens.length === 1 && single === gameTokens[0]) return true;
+  if (single.length >= 6 && tokenSet.has(single) && !GENERIC_SINGLE_MATCH_WORDS.has(single)) {
+    return true;
   }
   return false;
 }
@@ -356,14 +450,17 @@ function discoverGameSaveArtifacts(game, settings = {}, { pid = 0 } = {}) {
   const userProfile = process.env.USERPROFILE || '';
   const publicDir = process.env.PUBLIC || 'C:\\Users\\Public';
 
-  const collapsedGameName = String(game?.name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+  const collapsedGameName = foldAscii(game?.name || '').replace(/[^a-z0-9]/g, '');
+  const exeStem = game?.path ? path.basename(game.path, path.extname(game.path)) : '';
+  const strippedExeStem = exeStem.replace(/[-_](Win64|Win32|WinGDK)[-_]?(Shipping|Test|Debug)?$/i, '');
+  const exactAliases = Array.from(
+    new Set([...unrealProjectNames, exeStem, strippedExeStem].filter((s) => s && !GENERIC_DIR_NAMES.has(s.toLowerCase())))
+  );
   const tokens = Array.from(
     new Set([
       ...normalizeMatchTokens(game?.name || ''),
       ...unrealProjectNames.flatMap((n) => normalizeMatchTokens(n)),
-      ...(game?.path ? normalizeMatchTokens(path.basename(game.path, path.extname(game.path))) : []),
+      ...normalizeMatchTokens(exeStem),
     ])
   );
 
@@ -398,11 +495,11 @@ function discoverGameSaveArtifacts(game, settings = {}, { pid = 0 } = {}) {
     try {
       const localDirs = fs.readdirSync(localAppData, { withFileTypes: true }).filter((d) => d.isDirectory());
       for (const d of localDirs) {
-        if (NOISY_APPDATA_DIRS.has(d.name.toLowerCase())) continue;
+        if (isNoisyDirName(d.name)) continue;
         const sg = path.join(localAppData, d.name, 'Saved', 'SaveGames');
-        if (fs.existsSync(sg) && isGoodDirNameMatch(d.name, tokens, collapsedGameName)) {
+        if (fs.existsSync(sg) && isGoodDirNameMatch(d.name, tokens, collapsedGameName, exactAliases, game?.name)) {
           addDirIfExists(sg);
-        } else if (isGoodDirNameMatch(d.name, tokens, collapsedGameName)) {
+        } else if (isGoodDirNameMatch(d.name, tokens, collapsedGameName, exactAliases, game?.name)) {
           addDirIfExists(path.join(localAppData, d.name));
         }
       }
@@ -426,16 +523,17 @@ function discoverGameSaveArtifacts(game, settings = {}, { pid = 0 } = {}) {
       continue;
     }
     for (const d1 of level1) {
-      if (NOISY_APPDATA_DIRS.has(d1.name.toLowerCase())) continue;
+      if (isNoisyDirName(d1.name)) continue;
       const p1 = path.join(root, d1.name);
-      if (isGoodDirNameMatch(d1.name, tokens, collapsedGameName)) {
+      if (isGoodDirNameMatch(d1.name, tokens, collapsedGameName, exactAliases, game?.name)) {
         addDirIfExists(p1);
       }
       // Check depth 2 (<Publisher>/<Game>) e.g. SEGA/METAPHOR or Studio/Game
       try {
         const level2 = fs.readdirSync(p1, { withFileTypes: true }).filter((d) => d.isDirectory());
         for (const d2 of level2) {
-          if (isGoodDirNameMatch(d2.name, tokens, collapsedGameName)) {
+          if (isNoisyDirName(d2.name)) continue;
+          if (isGoodDirNameMatch(d2.name, tokens, collapsedGameName, exactAliases, game?.name)) {
             addDirIfExists(path.join(p1, d2.name));
           }
         }
@@ -552,10 +650,40 @@ function discoverGameSaveArtifacts(game, settings = {}, { pid = 0 } = {}) {
     steamAppId,
     unrealProjectNames,
     candidateDirs: Array.from(dirSet),
+    totalCandidateFiles: fileMap.size,
     files,
     activePid: Number(pid) > 4 ? Number(pid) : 0,
     processName: game?.processName || (game?.path ? path.basename(game.path) : ''),
   };
+}
+
+const READABLE_SAVE_FORMATS = new Set([
+  'json',
+  'zlib_json',
+  'gzip_json',
+  'gvas',
+  'zlib_gvas',
+  'ini',
+  'xml',
+  'regex_text',
+  'binary_utf16',
+  'lz4_strings',
+]);
+
+function hasReadablePrimarySave(files = []) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length === 0) return false;
+  const saveExtFiles = list.filter((f) => /\.(sav|sl2|zsav|rpgsave)$/i.test(f?.name || ''));
+  if (saveExtFiles.length > 0) {
+    return saveExtFiles.some((f) => READABLE_SAVE_FORMATS.has(f?.detectedFormat));
+  }
+  const primarySaveFiles = list.filter(
+    (f) =>
+      /\.(bin|dat)$/i.test(f?.name || '') ||
+      /(save|slot|progress|account|profile|world|srdr3)/i.test(f?.name || '')
+  );
+  const filesToJudge = primarySaveFiles.length > 0 ? primarySaveFiles : list;
+  return filesToJudge.some((f) => READABLE_SAVE_FORMATS.has(f?.detectedFormat));
 }
 
 function buildStateAnalyzerPrompts(game, recon, options = {}) {
@@ -568,8 +696,9 @@ function buildStateAnalyzerPrompts(game, recon, options = {}) {
         'MODE ANALISIS MENDALAM (/reverse-engineer-anything + REA MCP):',
         '- Anda diperbolehkan memakai skill `/reverse-engineer-anything` dan tool MCP `rea` / read-only (`inspect_artifact`, `inspect_sqlite_database`, `open_binary`, `binary_overview`, `search_strings`, `read_bytes`, `analyze_function`, `inspect_pe_resources`, dll.) pada file save atau executable game offline ini.',
         '- BATASAN KEAMANAN KETAT: HANYA analisa **read-only** untuk telemetri progres/stats offline (HP, Stamina, Level, Uang/Rupee, Misi/Chapter, Lokasi, Persen Progres). DILARANG keras memodifikasi/patch biner, menulis ke memori proses, atau menyentuh DRM/anti-cheat.',
-        '- BATAS EFISIENSI TOKEN: Maksimal 6 langkah tool; begitu struktur save atau offset RAM ditemukan, langsung hentikan tool dan tutup jawaban dengan blok ```gc-state-profile JSON.',
-        '- Jika game memakai database SQLite, header biner khusus (`binary_offsets` / `binary_utf16` / `lz4_strings`), atau struct memori statis yang stabil di executable, hasilkan `saveSource` dan/atau `ramProfile` di dalam blok ```gc-state-profile.',
+        '- BATAS EFISIENSI TOKEN: Maksimal 10 langkah tool; begitu struktur save atau offset RAM ditemukan, langsung hentikan tool dan tutup jawaban dengan blok ```gc-state-profile JSON.',
+        '- Jika executable terproteksi/packed (mis. Denuvo), JANGAN langsung menyerah: periksa file save lokal dan terapkan algoritma dekripsi/dekompresi standar engine atau game tersebut (mis. XOR + bit-swap, AES, zlib/gzip/LZ4, atau chunk anchor) menggunakan `"format": "custom_decoder"` atau `"compression"` + `anchorText`/`anchorHex` dan verifikasi pada file save nyata.',
+        '- Jika game memakai database SQLite, header biner khusus (`binary_offsets` / `binary_utf16` / `lz4_strings`), decoder JS sandbox (`custom_decoder`), atau struct memori statis yang stabil di executable, hasilkan `saveSource` dan/atau `ramProfile` di dalam blok ```gc-state-profile.',
       ]
     : [
         '- Semua folder, file save, format, dan cuplikan properti NYATA sudah dikumpulkan pada pesan user di bawah.',
@@ -578,7 +707,7 @@ function buildStateAnalyzerPrompts(game, recon, options = {}) {
 
   const systemPrompt = [
     'Kamu adalah Analis Format Save & Memori Game otomatis di GameContainer.',
-    'Tugasmu: berdasarkan dossier hasil pemindaian lokal (dan investigasi REA bila aktif), tentukan cara membaca state/progress game secara deklaratif agar launcher bisa membacanya langsung tanpa memanggil AI lagi di masa depan.',
+    'Tugasmu: berdasarkan dossier hasil pemindaian lokal (dan investigasi REA bila aktif), tentukan cara membaca state/progress game secara deklaratif atau melalui sandbox decoder agar launcher bisa membacanya langsung tanpa memanggil AI lagi di masa depan.',
     '',
     'ATURAN KETAT:',
     ...deepReaRules,
@@ -596,22 +725,25 @@ function buildStateAnalyzerPrompts(game, recon, options = {}) {
     '    "filePattern": "<nama file atau glob sederhana seperti *.sav, *.json, atau SRDR3*>",',
     '    "recursive": true,',
     '    "pick": "newest" | "largest" | "exact",',
-    '    "format": "json" | "zlib_json" | "gzip_json" | "gvas" | "zlib_gvas" | "ini" | "xml" | "regex_text" | "binary_strings" | "binary_utf16" | "lz4_strings" | "binary_offsets",',
+    '    "format": "json" | "zlib_json" | "gzip_json" | "gvas" | "zlib_gvas" | "ini" | "xml" | "regex_text" | "binary_strings" | "binary_utf16" | "lz4_strings" | "binary_offsets" | "custom_decoder",',
+    '    "compression": "none" | "zlib" | "gzip" | "lz4",',
     '    "headerOffset": 0,',
-    '    "xorKey": ""',
+    '    "xorKey": "",',
+    '    "decoderCode": "<opsional, khusus custom_decoder: body fungsi JS yang mengembalikan { fields, summaryLine }>"',
     '  },',
     '  "fields": [',
-    '    { "name": "mission", "label": "Misi / Progres", "path": "<key/path/regex>", "offset": "0x04", "valueType": "utf16le", "unit": "" }',
+    '    { "name": "mission", "label": "Misi / Progres", "path": "<key/path/regex>", "offset": "0x04", "anchorText": "", "anchorHex": "", "valueType": "utf16le", "unit": "" }',
     '  ],',
     '  "ramProfile": null',
     '}',
     '',
-    'Catatan format `fields`:',
+    'Catatan format `fields` & `custom_decoder`:',
     '- `json`/`zlib_json`/`gzip_json`: `path` pakai dot-path (misal `player.level`).',
     '- `gvas`/`zlib_gvas`: `path` pakai nama properti GVAS (misal `CurrentDay`).',
     '- `ini`/`xml`: `path` pakai `Section.Key` atau nama tag/atribut.',
     '- `regex_text`/`binary_strings`/`binary_utf16`/`lz4_strings`: `path` pakai regex singkat ber-capture group `(...)` maks 120 karakter.',
-    '- `binary_offsets`: wajib isi `"offset"` (hex/int seperti `"0x04"`), `"valueType"` (`i8|u8|i16|u16|i32|u32|f32|f64|utf8|utf16le|utf16be`), optional `"endian": "LE"|"BE"`.',
+    '- `binary_offsets`: wajib isi `"offset"` (hex/int seperti `"0x04"` atau `"-0x08"`), `"valueType"` (`i8|u8|i16|u16|i32|u32|f32|f64|utf8|utf16le|utf16be`), optional `"endian": "LE"|"BE"`, dan optional `"anchorText"` atau `"anchorHex"` agar offset dibaca relatif terhadap penanda chunk/teks tersebut.',
+    '- `custom_decoder`: isi `saveSource.decoderCode` (dijalankan di sandbox `node:vm` read-only 300ms dengan parameter `(data, helpers, fileName, files)` di mana `data` adalah `Uint8Array`, `files` berisi file sefolder, dan `helpers` menyediakan `inflateZlib`, `gunzip`, `decompressLz4`, `applyXor`, `scanGvas`, `readUtf16`, `aesDecrypt`, `toUtf8`, `toLatin1`, `toHex`, `findBytes`; kembalikan `{ fields: [{ name, label, value }], summaryLine }`, tanpa `require`/`process`/`fs`/`eval`/`constructor`).',
     '- `ramProfile` (opsional, untuk game berjalan via Read-Only RAM): `{ "id": "<slug>", "title": "<judul>", "gameMatch": "<regex>", "processNames": ["<exe>"], "moduleName": "<exe>", "anchors": { "base": { "pattern": "48 8B 05 ?? ?? ?? ??", "ripOffset": 3, "ripInstrLen": 7 } }, "fields": [{ "name": "hp", "label": "HP", "anchor": "base", "offsets": ["0x10"], "type": "i32", "unit": "" }] }`.',
     '- Maksimal 8 field paling informatif. Jika benar-benar terenkripsi penuh tanpa pola atau belum ada save/anchor RAM, set `"strategy": "unsupported"`.',
     '- PENTING: di dalam string JSON, escape semua backslash menjadi dua backslash (`C:\\\\Users\\\\...` dan regex `\\\\d+`, `\\\\(`), lalu tutup jawaban dengan blok ```gc-state-profile JSON yang valid.',
@@ -695,6 +827,7 @@ async function analyzeGameStateWithAi({
   userDataDir = '',
   pid = 0,
   mode = 'auto',
+  force = false,
   getPermissionMode = null,
   onProgress,
 } = {}) {
@@ -705,6 +838,89 @@ async function analyzeGameStateWithAi({
   const chatKey = `state-analyzer:${game.id}`;
   const requestId = `analyze-${game.id}-${Date.now()}`;
 
+  if (!force && userDataDir) {
+    const existingProfile = loadStateProfile(game.id, userDataDir);
+    if (existingProfile && existingProfile.strategy === 'save_file') {
+      onProgress?.({
+        gameId: game.id,
+        requestId,
+        stage: 'scanning',
+        message: `Memeriksa tool pembaca tersimpan untuk ${game.name}...`,
+      });
+      const existingExec = executeStateProfile(existingProfile);
+      if (existingExec?.ok) {
+        const savedRam = existingProfile.ramProfile ? persistRamProfileIfPresent(existingProfile, userDataDir) : null;
+        const reusedState = finalizeAnalyzedState({
+          ...existingExec,
+          ramProfileAvailable: Boolean(savedRam),
+          ramProfileTitle: savedRam?.title || '',
+        });
+        onProgress?.({
+          gameId: game.id,
+          requestId,
+          stage: 'done',
+          ok: true,
+          state: reusedState,
+          summary: existingProfile.summary,
+          message: `Memakai tool tersimpan! ${reusedState.summaryLine}`,
+        });
+        return {
+          ok: true,
+          analyzed: false,
+          reusedSavedTool: true,
+          profile: existingProfile,
+          state: reusedState,
+          summary: existingProfile.summary,
+        };
+      }
+    } else if (existingProfile && existingProfile.strategy === 'ram_only' && existingProfile.ramProfile) {
+      const savedRam = persistRamProfileIfPresent(existingProfile, userDataDir);
+      if (savedRam) {
+        let liveRam = null;
+        if (Number(pid) > 4) {
+          liveRam = await readLiveMemoryState(game, Number(pid), userDataDir);
+        }
+        const reusedRamState = liveRam?.ok
+          ? finalizeAnalyzedState({
+              ...liveRam,
+              ramProfileAvailable: true,
+              ramProfileTitle: savedRam.title,
+              analysisSummary: existingProfile.summary,
+            })
+          : {
+              ok: true,
+              gameType: 'ram_profile_ready',
+              ramAttached: false,
+              ramProfileAvailable: true,
+              ramProfileTitle: savedRam.title,
+              sourceLabel: `Profil RAM Siap (${savedRam.title})`,
+              summaryLine: `Profil RAM "${savedRam.title}" tersimpan — jalankan game untuk membaca RAM langsung`,
+              fields: {},
+              analysisSummary: existingProfile.summary,
+              promptBlock: '',
+              updatedAt: new Date().toISOString(),
+            };
+        onProgress?.({
+          gameId: game.id,
+          requestId,
+          stage: 'done',
+          ok: true,
+          state: reusedRamState,
+          summary: existingProfile.summary,
+          message: reusedRamState.summaryLine,
+        });
+        return {
+          ok: true,
+          analyzed: false,
+          reusedSavedTool: true,
+          profile: existingProfile,
+          state: reusedRamState,
+          summary: existingProfile.summary,
+        };
+      }
+    }
+  }
+
   onProgress?.({
     gameId: game.id,
     requestId,
@@ -714,37 +930,88 @@ async function analyzeGameStateWithAi({
 
   const recon = discoverGameSaveArtifacts(game, settings, { pid });
 
+  if (!force && userDataDir && recon.files.length > 0) {
+    onProgress?.({
+      gameId: game.id,
+      requestId,
+      stage: 'scanning',
+      message: `Memeriksa pustaka tool decoder untuk format save serupa...`,
+    });
+    const sharedHit = tryMatchSharedDecoder(game, recon, userDataDir);
+    if (sharedHit?.ok) {
+      const savedRam = sharedHit.profile.ramProfile ? persistRamProfileIfPresent(sharedHit.profile, userDataDir) : null;
+      const sharedState = finalizeAnalyzedState({
+        ...sharedHit.execRes,
+        sourceLabel: `${sharedHit.execRes.sourceLabel} · Pustaka (${sharedHit.template.originGameName})`,
+        ramProfileAvailable: Boolean(savedRam),
+        ramProfileTitle: savedRam?.title || '',
+      });
+      onProgress?.({
+        gameId: game.id,
+        requestId,
+        stage: 'done',
+        ok: true,
+        state: sharedState,
+        summary: sharedHit.profile.summary,
+        message: `Berhasil memakai tool pustaka (${sharedHit.template.originGameName})! ${sharedState.summaryLine}`,
+      });
+      return {
+        ok: true,
+        analyzed: false,
+        reusedSavedTool: true,
+        reusedSharedDecoder: true,
+        originGameName: sharedHit.template.originGameName,
+        profile: sharedHit.profile,
+        state: sharedState,
+        summary: sharedHit.profile.summary,
+      };
+    }
+  }
+
   const isAcp = settings?.aiProtocol === 'acp' || settings?.aiProvider === 'antigravity';
-  const hasReadableLocalSave = recon.files.some((f) =>
-    [
-      'json',
-      'zlib_json',
-      'gzip_json',
-      'gvas',
-      'zlib_gvas',
-      'ini',
-      'xml',
-      'regex_text',
-      'binary_utf16',
-      'lz4_strings',
-    ].includes(f.detectedFormat)
-  );
-  const useDeepRea = Boolean(isAcp && (mode === 'deep_rea' || (mode === 'auto' && !hasReadableLocalSave)));
+  if (mode === 'deep_rea' && !isAcp) {
+    const msg = 'Deep REA membutuhkan provider Antigravity ACP. Pilih Antigravity ACP di Pengaturan → AI Companion.';
+    onProgress?.({ gameId: game.id, requestId, stage: 'error', ok: false, error: msg });
+    return { ok: false, analyzed: true, error: msg };
+  }
+
+  const hasReadableLocalSave = hasReadablePrimarySave(recon.files);
+  const useDeepRea = Boolean(isAcp && mode === 'deep_rea');
+
+  if (!useDeepRea && recon.files.length > 0 && !hasReadableLocalSave) {
+    const msg =
+      'File save utama berformat biner yang belum terbaca langsung. Klik tombol Deep REA untuk membedah formatnya dan menyimpan tool pembacanya.';
+    onProgress?.({ gameId: game.id, requestId, stage: 'error', ok: false, needsDeepRea: true, error: msg });
+    return { ok: false, analyzed: true, needsDeepRea: true, error: msg };
+  }
+
+  let scanMessage;
+  if (useDeepRea) {
+    scanMessage = `Menjalankan analisis mendalam (REA /reverse-engineer-anything) untuk ${game.name}...`;
+  } else if (recon.files.length === 0) {
+    scanMessage = `Belum ditemukan file save lokal — AI sedang menganalisa struktur ${game.name}...`;
+  } else if ((recon.totalCandidateFiles || recon.files.length) > recon.files.length) {
+    scanMessage = `Menganalisa ${recon.files.length} sampel teratas dari ${recon.totalCandidateFiles} file kandidat...`;
+  } else {
+    scanMessage = `Ditemukan ${recon.files.length} file kandidat — AI sedang menganalisa strukturnya...`;
+  }
 
   onProgress?.({
     gameId: game.id,
     requestId,
     deepRea: useDeepRea,
     stage: 'analyzing',
-    message: useDeepRea
-      ? `Menjalankan analisis mendalam (REA /reverse-engineer-anything) untuk ${game.name}...`
-      : `Ditemukan ${recon.files.length} file save — AI sedang menganalisa strukturnya...`,
+    message: scanMessage,
   });
 
   let lastRetryError = '';
   let lastRawReplySnippet = '';
+  let lastDeniedTools = [];
+  let lastStopReason = '';
+  let needsSynthesisFollowUp = false;
   let finalProfile = null;
   let finalExec = null;
+  const sessionChatKey = `${chatKey}:session`;
 
   const effectivePermResolver = () => {
     if (!useDeepRea) return 'reject-all';
@@ -754,22 +1021,43 @@ async function analyzeGameStateWithAi({
 
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const attemptChatKey = `${chatKey}:${attempt}`;
+      const isSynthesisFollowUp = attempt === 1 && useDeepRea && needsSynthesisFollowUp;
       const { systemPrompt, userPrompt } = buildStateAnalyzerPrompts(game, recon, {
         retryError: lastRetryError,
-        useDeepRea,
+        useDeepRea: isSynthesisFollowUp ? false : useDeepRea,
       });
-      let aiRes;
-      try {
-        aiRes = await streamAiChat({
+
+      const promptMessages = isSynthesisFollowUp
+        ? [
+            {
+              id: `u-${attempt}`,
+              role: 'user',
+              content:
+                'Hentikan pemanggilan tool. Berdasarkan hasil inspeksi yang sudah kamu lakukan pada sesi ini, langsung tulis TEPAT 1 blok fenced ```gc-state-profile JSON yang valid (gunakan "strategy": "unsupported" dan jelaskan alasannya di "summary" jika file save benar-benar terenkripsi penuh tanpa offset/RAM yang terbaca).',
+            },
+          ]
+        : [{ id: `u-${attempt}`, role: 'user', content: userPrompt }];
+
+      if (isSynthesisFollowUp) {
+        onProgress?.({
+          gameId: game.id,
           requestId,
-          settings,
-          systemPrompt,
-          messages: [{ id: `u-${attempt}`, role: 'user', content: userPrompt }],
-          chatKey: attemptChatKey,
-          cwd: game.installDir || (game.path ? path.dirname(game.path) : ''),
-          getPermissionMode: effectivePermResolver,
-          onToolEvent: useDeepRea
+          deepRea: true,
+          stage: 'analyzing',
+          message: `Menyusun blok profil JSON dari hasil inspeksi Deep REA ${game.name}...`,
+        });
+      }
+
+      const aiRes = await streamAiChat({
+        requestId,
+        settings,
+        systemPrompt,
+        messages: promptMessages,
+        chatKey: sessionChatKey,
+        cwd: game.installDir || (game.path ? path.dirname(game.path) : ''),
+        getPermissionMode: isSynthesisFollowUp ? () => 'reject-all' : effectivePermResolver,
+        onToolEvent:
+          useDeepRea && !isSynthesisFollowUp
             ? (toolEvt) => {
                 onProgress?.({
                   gameId: game.id,
@@ -780,17 +1068,19 @@ async function analyzeGameStateWithAi({
                 });
               }
             : undefined,
-        });
-      } finally {
-        try {
-          resetAcpSession(attemptChatKey);
-        } catch {}
-      }
+      });
 
       if (aiRes?.aborted) {
         const msg = 'Analisis AI dibatalkan oleh pengguna.';
         onProgress?.({ gameId: game.id, requestId, stage: 'error', ok: false, error: msg });
         return { ok: false, aborted: true, error: msg };
+      }
+
+      if (Array.isArray(aiRes?.deniedTools) && aiRes.deniedTools.length > 0) {
+        lastDeniedTools = aiRes.deniedTools;
+      }
+      if (aiRes?.stopReason) {
+        lastStopReason = aiRes.stopReason;
       }
 
       const rawOutput = String(aiRes?.rawText || aiRes?.text || '');
@@ -801,16 +1091,28 @@ async function analyzeGameStateWithAi({
         if (compactSnippet) {
           console.warn(`[StateAnalyzer] Non-JSON reply for ${game.name}:`, rawOutput.slice(0, 600));
         }
-        lastRetryError = compactSnippet
-          ? `Respon AI tidak mengandung blok gc-state-profile JSON yang valid. Balasan AI: "${compactSnippet}"`
-          : 'Respon AI tidak mengandung blok ```gc-state-profile JSON yang valid.';
+        if (attempt === 0 && useDeepRea) {
+          needsSynthesisFollowUp = true;
+        }
+        if (compactSnippet) {
+          lastRetryError = `Respon AI tidak mengandung blok gc-state-profile JSON yang valid. Balasan AI: "${compactSnippet}"`;
+        } else if (lastDeniedTools.length > 0) {
+          lastRetryError = `Deep REA berhenti tanpa jawaban teks karena izin tool ditolak di mode latar belakang (${lastDeniedTools.slice(0, 3).join(', ')}). Ubah Izin ACP ke Auto-Allow di Pengaturan → AI Companion lalu coba lagi.`;
+        } else if (lastStopReason) {
+          lastRetryError = `Deep REA berhenti tanpa jawaban teks (stopReason: ${lastStopReason}). Coba ulang atau periksa koneksi/izin Antigravity ACP.`;
+        } else {
+          lastRetryError =
+            'AI mengembalikan respon kosong tanpa blok gc-state-profile JSON. Coba ulang atau ubah Izin ACP ke Auto-Allow di Pengaturan → AI Companion.';
+        }
         continue;
       }
+      needsSynthesisFollowUp = false;
 
       const candidate = {
         ...extracted,
         gameId: game.id,
         gameName: game.name,
+        sourceMode: useDeepRea ? 'deep_rea' : 'ai',
         analyzedAt: new Date().toISOString(),
       };
       const valCheck = validateStateProfile(candidate);
@@ -901,6 +1203,7 @@ async function analyzeGameStateWithAi({
     return { ok: false, analyzed: true, error: errMsg };
   } finally {
     try {
+      resetAcpSession(sessionChatKey);
       resetAcpSession(chatKey);
     } catch {}
   }
@@ -917,6 +1220,10 @@ async function analyzeGameStateWithAi({
 
   if (userDataDir) {
     saveStateProfile(finalProfile, userDataDir);
+    saveSharedDecoderTemplate(finalProfile, userDataDir, {
+      sampleFilePath: finalExec?.filePath || '',
+      engine: recon?.engine || '',
+    });
     persistRamProfileIfPresent(finalProfile, userDataDir);
   }
 
@@ -947,6 +1254,7 @@ module.exports = {
   detectUnrealProjectNames,
   detectGameEngine,
   discoverGameSaveArtifacts,
+  hasReadablePrimarySave,
   buildStateAnalyzerPrompts,
   analyzeGameStateWithAi,
 };

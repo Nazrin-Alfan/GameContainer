@@ -1,4 +1,4 @@
-param([int]$ParentPid = 0)
+param([int]$ParentPid = 0, [string]$CacheDir = '')
 
 $ErrorActionPreference = 'SilentlyContinue'
 
@@ -77,5 +77,46 @@ public static class GameContainerHomeWatcher {
 }
 "@
 
-Add-Type -TypeDefinition $csharp -ErrorAction Stop
+function Load-CachedNativeType([string]$Prefix, [string]$Source, [string]$CacheDir) {
+    try {
+        $dir = if ($CacheDir -and $CacheDir.Trim()) { $CacheDir.Trim() } else { Join-Path $env:LOCALAPPDATA 'game-container\ps-cache' }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($Source)
+            $hashBytes = $sha.ComputeHash($bytes)
+            $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant().Substring(0, 12)
+        } finally {
+            $sha.Dispose()
+        }
+
+        $dllPath = Join-Path $dir "$Prefix-$hashHex.dll"
+        if (-not (Test-Path -LiteralPath $dllPath)) {
+            if (-not (Test-Path -LiteralPath $dir)) {
+                New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            }
+            $tmpDll = Join-Path $dir "$Prefix-$hashHex.$PID.tmp.dll"
+            Add-Type -TypeDefinition $Source -OutputAssembly $tmpDll -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath $dllPath)) {
+                try {
+                    Move-Item -LiteralPath $tmpDll -Destination $dllPath -Force -ErrorAction Stop
+                } catch {
+                    if (Test-Path -LiteralPath $tmpDll) {
+                        $dllPath = $tmpDll
+                    }
+                }
+            } else {
+                Remove-Item -LiteralPath $tmpDll -Force -ErrorAction SilentlyContinue
+            }
+            Get-ChildItem -LiteralPath $dir -Filter "$Prefix-*.dll" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -ne $dllPath } |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+        }
+        Add-Type -Path $dllPath -ErrorAction Stop
+        return
+    } catch {
+        Add-Type -TypeDefinition $Source -ErrorAction Stop
+    }
+}
+
+Load-CachedNativeType 'gamepad-home-watcher' $csharp $CacheDir
 [GameContainerHomeWatcher]::Run($ParentPid)

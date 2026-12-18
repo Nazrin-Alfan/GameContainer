@@ -32,7 +32,7 @@ export function CommandSearchModal({
       setQuery('');
       setActiveLetter(initialLetter || '');
       setActiveIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 30);
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open, initialLetter]);
 
@@ -105,29 +105,25 @@ export function CommandSearchModal({
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={false}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          transition={{ duration: 0.08 }}
           onClick={onClose}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-start justify-center pt-[10vh] px-4"
         >
           <motion.div
-            initial={{ y: -16, scale: 0.97, opacity: 0 }}
+            initial={false}
             animate={{ y: 0, scale: 1, opacity: 1 }}
-            exit={{ y: -12, scale: 0.97, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ y: -8, scale: 0.98, opacity: 0 }}
+            transition={{ duration: 0.08 }}
             onClick={(e) => e.stopPropagation()}
+            data-modal-root="command-search"
             className="unr-modal-panel w-full max-w-2xl overflow-hidden"
           >
-            <span className="unr-corner unr-corner--tl" />
-            <span className="unr-corner unr-corner--tr" />
-            <span className="unr-corner unr-corner--bl" />
-            <span className="unr-corner unr-corner--br" />
-
             {/* Input Row */}
-            <div className="flex items-center gap-3 px-5 py-3.5 border-b border-[#D8FF3D]/16 bg-[#041000]/75">
-              <SearchIcon className="w-4 h-4 text-[#D8FF3D] shrink-0" />
+            <div className="unr-modal-header flex items-center gap-3 px-5 py-3.5">
+              <SearchIcon className="w-4 h-4 text-[var(--theme-accent)] shrink-0" />
               <input
                 ref={inputRef}
                 type="text"
@@ -155,7 +151,7 @@ export function CommandSearchModal({
             </div>
 
             {/* A-Z Quick-Jump Letter Scrubber */}
-            <div className="px-4 py-2 border-b border-white/10 bg-[#041000]/55 flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <div className="px-4 py-2 border-b border-white/8 bg-[rgba(var(--theme-deep-rgb),0.45)] flex items-center gap-1 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => {
